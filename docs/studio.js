@@ -1077,6 +1077,108 @@ function mount_studio(session_data,cloud) {
         $("operator").textContent=account;
         document.title=opts.company+" · Receipt Studio";
     }
+    function image_field(id,label,exists) {
+        const file=id==="logo"?"logo-file":id;
+        return `<section class="image-field" aria-labelledby="${id}-title">
+            <div class="image-heading"><strong id="${id}-title">${label}</strong><span id="${id}-status" role="status"></span></div>
+            <div class="image-frame">
+                <img id="${id}-preview" alt="${label} preview" hidden>
+                <span id="${id}-empty"></span>
+            </div>
+            <input type="file" id="${file}" aria-label="${label}" accept="image/png,image/jpeg" hidden>
+            <div class="image-actions">
+                <button type="button" class="btn" id="choose-${id}">${svg("Upload")}${exists?"Replace":"Upload"} ${id}</button>
+                <button type="button" class="link" id="undo-${id}" aria-label="Undo ${id} change" hidden>Undo</button>
+            </div>
+        </section>`;
+    }
+    const uploads=new WeakMap();
+    function preview_image(id) {
+        const signing=id==="signature", file=$(signing?id:"logo-file"), remove=signing?$("remove-signature"):null;
+        const image=$(id+"-preview"), empty=$(id+"-empty"), status=$(id+"-status"), undo=$("undo-"+id);
+        let current=signing?"":opts.logo, pending="", problem="", loading=signing&&opts.has_signature;
+        const connected=()=>dialog.open && image.isConnected;
+        function draw() {
+            const removing=remove?.checked, url=removing?"":pending||current;
+            status.textContent=removing?"Removing":pending?"New image":loading?"Loading…":url?"Saved":problem?"Unavailable":"Not set";
+            status.classList.toggle("changed",!!(pending||removing));
+            empty.textContent=removing?"Will be removed when you save":loading?"Loading preview…":problem||"No "+id+" uploaded";
+            empty.hidden=!!url;
+            image.hidden=!url;
+            if(url)image.src=url;
+            else image.removeAttribute("src");
+            undo.hidden=!pending;
+            if(remove)remove.disabled=!!pending;
+        }
+        image.onerror=()=>{
+            if(!connected()||image.hidden)return;
+            image.hidden=true;
+            empty.hidden=false;
+            empty.textContent="Could not display this "+id+".";
+        };
+        $("choose-"+id).onclick=()=>file.click();
+        undo.onclick=()=>{file.value="";pending="";draw();$("choose-"+id).focus();};
+        if(remove)remove.onchange=draw;
+        file.onchange=async()=>{
+            const selected=file.files[0];
+            if(!selected){pending="";draw();return;}
+            try {
+                uploads.set(selected,signature_image(selected));
+                const url=await uploads.get(selected);
+                if(!connected()||file.files[0]!==selected)return;
+                pending=url;
+                if(remove)remove.checked=false;
+                $("error").textContent="";
+            } catch(err) {
+                if(!connected()||file.files[0]!==selected)return;
+                file.value="";
+                pending="";
+                error(err);
+            }
+            draw();
+        };
+        draw();
+        if(loading) {
+            api("signaturePreview",{version:opts.version}).then(({preview})=>{
+                if(!/^data:image\/png;base64,[A-Za-z\d+/]+=*$/.test(preview))throw Error();
+                current=preview;
+            }).catch(()=>{
+                problem="Could not load the saved signature. Reopen settings to try again.";
+            }).finally(()=>{
+                loading=false;
+                if(connected())draw();
+            });
+        }
+    }
+    /* Keep the organization linked in storage. Display the name as ordinary
+       editable text and leave all receipt-specific fields intact. */
+    function edit_email() {
+        const fields=["email_subject","email_body"], templates={};
+        let company=opts.company;
+        function display(key){
+            return templates[key].replaceAll("<<company>>",()=>company);
+        }
+        function read(key){
+            const value=val(key);
+            if(value===display(key))return templates[key];
+            const escaped=company.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+            const names=new RegExp("<<[a-z_]+>>|(?<![\\p{L}\\p{N}])"+escaped+"(?![\\p{L}\\p{N}])","gu");
+            return value.replace(names,match=>match===company?"<<company>>":match);
+        }
+        for(const key of fields){
+            templates[key]=opts[key];
+            $(key).value=display(key);
+        }
+        $("company").oninput=()=>{
+            const name=val("company");
+            if(!name||name===company)return;
+            for(const key of fields)templates[key]=read(key);
+            company=name;
+            for(const key of fields)$(key).value=display(key);
+        };
+        return read;
+    }
+    let read_email;
     function settings(back=null) {
         settings_return=back;
         const setup=cloud&&!opts.logo;
@@ -1088,27 +1190,39 @@ function mount_studio(session_data,cloud) {
             ${area("company_address","Registered address",opts.company_address)}
             <div class="grid">${field("registration","Registration number",opts.registration)}${field("location","Place of issue",opts.location)}
             ${field("signer","Authorized signer",opts.signer)}${field("role","Position on receipt",opts.role)}</div>
-            <label class="field">Authorized signature · PNG or JPEG<input id="signature" type="file" accept="image/png,image/jpeg"></label>
+            <div class="grid receipt-images">
+                ${image_field("signature","Authorized signature",opts.has_signature)}
+                ${image_field("logo","Organization logo",!!opts.logo)}
+            </div>
             ${opts.has_signature?checkbox("remove-signature","Remove the current signature"):""}
-            <p>Only add an authorized signature. The server stores it with this organization. Anyone granted access can issue final receipts using this signature.</p>
+            <p class="image-note">Use PNG or JPEG files up to 16 MB. The watermark appears only in this preview. Staff can issue receipts with the saved signature.</p>
             </div></details>
-            <details ${setup?"open":""}><summary>Branding and contact details</summary><div class="stack">
-            <label class="field">${setup?"Organization logo":"Replace logo"} · PNG or JPEG<input id="logo-file" type="file" accept="image/png,image/jpeg"></label>
+            <details ${setup?"open":""}><summary>Contact details and receipt style</summary><div class="stack">
             <div class="grid">${field("website","Website",opts.website)}${field("contact_email","Contact email",opts.contact_email)}
             ${field("phone","Telephone",opts.phone)}${field("accent","Accent colour",opts.accent,"color")}</div>
             ${field("thank_you","Thank-you line",opts.thank_you,"text",'maxlength="120"')}</div></details>
             <details ${setup?"open":""}><summary>Email template</summary><div class="stack">
-            ${field("email_subject","Subject",opts.email_subject)}
-            <label class="field">Message<textarea rows="11" id="email_body" maxlength="10000">${h(opts.email_body)}</textarea></label>
-            <p>Use ${h("<<recipient_name>>, <<tax_year>>, <<company>>, <<receipt_number>> or <<amount>>")} for personalized text. Changes apply to future receipts only. ${cloud?"Manage the sender under Outgoing email on the organization list.":"Configure the SMTP account on the server."}</p></div></details>`:
+            <label class="field">Subject<textarea rows="2" id="email_subject"></textarea></label>
+            <label class="field">Message<textarea rows="11" id="email_body"></textarea></label>
+            <p>The organization name updates automatically. Use ${h("<<recipient_name>>, <<tax_year>>, <<receipt_number>> or <<amount>>")} for details that change with each receipt. Edits apply to future receipts only.</p>
+            <p>${cloud?"Manage the sender under Outgoing email on the organization list.":"Configure the SMTP account on the server."}</p></div></details>`:
             callout("An administrator manages the template, signature and email text.");
         modal("Receipt settings",`<div class="panel"><b>${h(opts.company)}</b><p>${status}</p></div>
         ${field("issue_date","Issue date for this session",opts.issue_date,"date")}
         ${extra}`,save_buttons("save-settings","Save settings","Check"),"detail");
+        if(admin){
+            read_email=edit_email();
+            $("email_subject").oninput=e=>{
+                const subject=e.target;
+                if(/[\r\n]/.test(subject.value))subject.value=subject.value.replace(/[\r\n]+/g," ");
+            };
+            preview_image("logo");
+            preview_image("signature");
+        }
     }
     async function signature_image(file) {
         if(!["image/png","image/jpeg"].includes(file.type)||file.size>16000000) throw Error("Choose a PNG or JPEG under 16 MB.");
-        const img=await createImageBitmap(file);
+        const img=await createImageBitmap(file).catch(()=>{throw Error("This image could not be opened. Choose a valid PNG or JPEG.");});
         try{
             const canvas=document.createElement("canvas");
             const factor=Math.min(1,650/img.width,225/img.height);
@@ -1126,15 +1240,19 @@ function mount_studio(session_data,cloud) {
         if(admin){
             const patch={version:opts.version,remove_signature:!!$("remove-signature")?.checked};
             for(const key of ["company","company_address","registration","location","signer","role","website","contact_email","phone","accent","thank_you","email_subject","email_body"]) {
-                patch[key]=val(key);
+                patch[key]=key==="email_subject"||key==="email_body"?read_email(key):val(key);
                 if(!patch[key])throw Error("Complete the field for "+key.replaceAll("_"," ")+".");
             }
             const sign=$("signature").files[0], logo=$("logo-file").files[0];
-            if(cloud&&!logo&&!opts.logo)throw Error("Upload an organization logo under Branding and contact details.");
+            if(cloud&&!logo&&!opts.logo)throw Error("Upload an organization logo under Organization and signing authority.");
+            if(patch.email_subject.length>180||patch.email_body.length>10000)throw Error("Shorten the email subject or message.");
+            if(sign&&patch.remove_signature)throw Error("Uncheck signature removal to save a replacement.");
             const token=modal_id;
-            if(sign)patch.new_signature=await signature_image(sign);
-            if(logo)patch.new_logo=await signature_image(logo);
+            if(sign)patch.new_signature=await uploads.get(sign);
+            if(logo)patch.new_logo=await uploads.get(logo);
             if(!dialog.open || token!==modal_id) return;
+            if(sign!==$("signature").files[0]||logo!==$("logo-file").files[0])return;
+            if((sign&&!patch.new_signature)||(logo&&!patch.new_logo))throw Error("Choose the replacement image again.");
             if(sign||logo||patch.remove_signature||Object.keys(patch).some(k=>k!=="remove_signature"&&opts[k]!==patch[k])) {
                 const saved=await api("profile",patch);
                 opts=saved;
