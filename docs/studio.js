@@ -1069,7 +1069,9 @@ function mount_studio(session_data,cloud) {
         return as_file?response.blob():response.json();
     }
     function show_brand(){
-        $("brand").src=opts.logo;
+        $("brand").hidden=!opts.logo;
+        if(opts.logo)$("brand").src=opts.logo;
+        else $("brand").removeAttribute("src");
         $("workspace").textContent=opts.company;
         $("workspace").title="Account and organizations";
         $("operator").textContent=account;
@@ -1077,7 +1079,9 @@ function mount_studio(session_data,cloud) {
     }
     function settings(back=null) {
         settings_return=back;
-        const status=opts.has_signature?"Signature configured":"Signature required for final receipts";
+        const setup=cloud&&!opts.logo;
+        const status=setup?"Complete the organization details and upload a logo before saving. Final receipts also require an authorized signature.":
+            opts.has_signature?"Signature configured":"Signature required for final receipts";
         const extra=admin?`
             <details open><summary>Organization and signing authority</summary><div class="stack">
             ${field("company","Registered charity",opts.company)}
@@ -1088,15 +1092,15 @@ function mount_studio(session_data,cloud) {
             ${opts.has_signature?checkbox("remove-signature","Remove the current signature"):""}
             <p>Only add an authorized signature. The server stores it with this organization. Anyone granted access can issue final receipts using this signature.</p>
             </div></details>
-            <details><summary>Branding and contact details</summary><div class="stack">
-            <label class="field">Replace logo · PNG or JPEG<input id="logo-file" type="file" accept="image/png,image/jpeg"></label>
+            <details ${setup?"open":""}><summary>Branding and contact details</summary><div class="stack">
+            <label class="field">${setup?"Organization logo":"Replace logo"} · PNG or JPEG<input id="logo-file" type="file" accept="image/png,image/jpeg"></label>
             <div class="grid">${field("website","Website",opts.website)}${field("contact_email","Contact email",opts.contact_email)}
             ${field("phone","Telephone",opts.phone)}${field("accent","Accent colour",opts.accent,"color")}</div>
             ${field("thank_you","Thank-you line",opts.thank_you,"text",'maxlength="120"')}</div></details>
-            <details><summary>Email template</summary><div class="stack">
+            <details ${setup?"open":""}><summary>Email template</summary><div class="stack">
             ${field("email_subject","Subject",opts.email_subject)}
             <label class="field">Message<textarea rows="11" id="email_body" maxlength="10000">${h(opts.email_body)}</textarea></label>
-            <p>Use ${h("<<recipient_name>>, <<tax_year>>, <<company>>, <<receipt_number>> or <<amount>>")} for personalized text. Changes apply to future receipts only. The SMTP account is configured separately on the server.</p></div></details>`:
+            <p>Use ${h("<<recipient_name>>, <<tax_year>>, <<company>>, <<receipt_number>> or <<amount>>")} for personalized text. Changes apply to future receipts only. ${cloud?"Manage the sender under Outgoing email on the organization list.":"Configure the SMTP account on the server."}</p></div></details>`:
             callout("An administrator manages the template, signature and email text.");
         modal("Receipt settings",`<div class="panel"><b>${h(opts.company)}</b><p>${status}</p></div>
         ${field("issue_date","Issue date for this session",opts.issue_date,"date")}
@@ -1126,6 +1130,7 @@ function mount_studio(session_data,cloud) {
                 if(!patch[key])throw Error("Complete the field for "+key.replaceAll("_"," ")+".");
             }
             const sign=$("signature").files[0], logo=$("logo-file").files[0];
+            if(cloud&&!logo&&!opts.logo)throw Error("Upload an organization logo under Branding and contact details.");
             const token=modal_id;
             if(sign)patch.new_signature=await signature_image(sign);
             if(logo)patch.new_logo=await signature_image(logo);
@@ -1185,7 +1190,8 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
         }
         const batches=new Map();
         for(const r of ledger) if(!batches.has(r.batch)) batches.set(r.batch,r);
-        const info=smtp.enabled?"Outgoing account · "+smtp.from:"Email is off. Set this organization’s SMTP credentials on the server to enable delivery.";
+        const info=smtp.enabled?"Outgoing account · "+smtp.from:!cloud?"Email is off. Set this organization’s SMTP credentials on the server to enable delivery.":
+            "Email is off"+(smtp.from?" for "+smtp.from:"")+". "+(admin?"Open Outgoing email on the organization list to connect the sender.":"Contact your administrator to enable delivery.");
         const tools=`<div class="links"><label class="search">${svg("Search")}<input type="search" id="mail-search" placeholder="Search donors or receipts" aria-label="Search issued receipts"></label>
             <select id="mail-batch" aria-label="Choose batch"><option value="">All batches</option>
             ${[...batches.values()].map(r=>`<option value="${r.batch}" ${delivery_batch===r.batch?"selected":""}>${r.issue_date} · ${h(r.rx_number)}</option>`).join("")}</select>
@@ -1244,7 +1250,7 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
             for(const row of rows) {
                 if(stop_requested)break;
                 $("delivery-label").textContent=`Sending ${attempted+1} of ${rows.length} · Keep this window open`;
-                const result=await api("send/"+row.id,{confirm:true,from:smtp.from,to:row.email,rx_number:row.rx_number});
+                const result=await api("send/"+row.id,{confirm:true,from:smtp.from,to:row.email,rx_number:row.rx_number,version:opts.version});
                 attempted++;$("delivery-progress").querySelector("progress").value=attempted;
                 if(result.status==="accepted")accepted++;
                 else {reason=result.message;break;}
@@ -1286,6 +1292,7 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
         return donors[d.id];
     }
     async function preview() {
+        if(cloud&&!opts.logo)throw Error("An administrator must finish the receipt settings before previewing PDFs.");
         const d=edited(), token=modal_id;
         const bytes=await ns_trg._make_receipt_pdf(d,get_opts(false));
         if(token!==modal_id || !dialog.open || viewer.open) return;
@@ -1298,6 +1305,10 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
     viewer.addEventListener("close",()=>{viewer.replaceChildren();URL.revokeObjectURL(preview_url);preview_url=null;});
 
     function export_dialog(items) {
+        if(cloud&&!opts.logo){
+            if(admin)return settings();
+            throw Error("An administrator must finish the receipt settings before exporting PDFs.");
+        }
         if(!items.length) throw Error("No receipts selected.");
         draft={items};
         const missing=items.filter(d=>d.flags.length).length;
@@ -1471,5 +1482,6 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
     });
     show_brand();
     load(parse_csv(studio_assets.sample),"sample.csv",true);
+    if(cloud&&admin&&!opts.logo)settings();
 }
 if(globalThis.session_data)mount_studio(globalThis.session_data);

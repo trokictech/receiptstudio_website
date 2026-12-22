@@ -1,9 +1,116 @@
+async function open_outgoing(org,call,choose) {
+    "use strict";
+    const picker=document.getElementById("picker");
+    if(picker.hidden||document.getElementById("outgoing-mail")||document.getElementById("org-action"))return;
+    const copy=document.getElementById("outgoing-template").content.cloneNode(true);
+    const dialog=copy.querySelector("dialog"), form=dialog.querySelector("form");
+    const {from,password,enabled}=form.elements, fields=form.querySelector("fieldset");
+    const status=form.querySelector('[role="status"]'), error=form.querySelector('[role="alert"]');
+    const cancel=form.querySelector('[type="button"]'), submit=form.querySelector('[type="submit"]');
+    const hint=form.querySelector("#outgoing-hint");
+    const active=()=>dialog.isConnected&&dialog.open;
+    let pending=false;
+    form.querySelector("#outgoing-org").textContent=org.name;
+    function clear() {
+        password.value="";
+        form.reset();
+        dialog.remove();
+    }
+    function close() {
+        dialog.close();
+        clear();
+    }
+    dialog.onclose=clear;
+    dialog.oncancel=event=>{event.preventDefault();if(!pending)close();};
+    cancel.onclick=close;
+    form.onsubmit=event=>event.preventDefault();
+    picker.append(copy);
+    dialog.showModal();
+
+    let settings;
+    try {
+        settings=await call("mailSettings",org.id);
+    } catch(e) {
+        if(!active())return;
+        status.hidden=true;
+        error.textContent=e.message||"Could not load email settings. Close this window and try again.";
+        cancel.textContent="Close";
+        return;
+    }
+    if(!active())return;
+    const sender=settings.from||"";
+    from.value=sender;
+    enabled.checked=settings.enabled===true;
+    fields.disabled=fields.hidden=submit.disabled=submit.hidden=false;
+    status.hidden=true;
+    const same_sender=()=>sender.toLowerCase()===from.value.trim().toLowerCase();
+    function update() {
+        const saved=settings.configured&&same_sender();
+        password.required=enabled.checked&&!saved;
+        password.placeholder=saved?"Leave blank to keep saved password":
+            password.required?"Required for delivery":"Optional while delivery is off";
+        hint.textContent=saved?"A password is saved. Enter a new app password only to replace it.":
+            settings.configured&&!enabled.checked?"Saving a different sender clears the previous password.":
+            "Use an app password created in the sender’s Google Account.";
+        submit.textContent=password.value||enabled.checked?"Verify and save":"Save settings";
+    }
+    from.oninput=()=>{
+        /* A password entered for one address must not follow an edit to the sender. */
+        password.value="";
+        update();
+    };
+    enabled.onchange=password.oninput=update;
+    update();
+    form.onsubmit=async event=>{
+        event.preventDefault();
+        if(pending||!active())return;
+        update();
+        if(!form.reportValidity())return;
+        if(password.value&&!password.value.trim()) {
+            password.value="";
+            error.textContent="Enter the Google app password or leave the field empty.";
+            password.focus();
+            return;
+        }
+        pending=true;
+        error.textContent="";
+        fields.disabled=submit.disabled=cancel.disabled=true;
+        const verify=!!password.value||enabled.checked;
+        submit.textContent=verify?"Verifying…":"Saving…";
+        status.textContent=verify?"Checking the sender’s Google sign-in…":"Saving email settings…";
+        status.hidden=false;
+        let saved;
+        try {
+            const request=call("saveMail",org.id,{
+                version:org.version,revision:settings.revision,host:"smtp.gmail.com",port:465,
+                from:from.value.trim(),enabled:enabled.checked,password:password.value||undefined
+            });
+            password.value="";
+            saved=await request;
+        } catch(e) {
+            if(!active())return;
+            pending=false;
+            fields.disabled=submit.disabled=cancel.disabled=false;
+            status.hidden=true;
+            error.textContent=e.message||"Could not save email settings. Reopen them to check before trying again.";
+            update();
+            error.focus();
+            return;
+        } finally { password.value=""; }
+        if(!active())return;
+        close();
+        await choose("Email settings saved for "+org.name+". Delivery is "+(saved.enabled?"enabled.":"off."));
+    };
+    from.focus();
+}
+
 (function(){
     "use strict";
     const $=id=>document.getElementById(id);
     const config=globalThis.STUDIO_CONFIG;
     const accounts=$("accounts"), picker=$("picker"), choices=picker.querySelector(".choices");
     const sign_out=$("sign-out"), problem=picker.querySelector('[role="alert"]');
+    const actions=$("picker-actions"), history_panel=$("org-history"), org_status=$("org-status");
     const copy=id=>$(id).content.cloneNode(true);
     const invalid="Your session has expired. Sign in again and check Delivery before repeating any issue or send.";
     const interrupted="The connection was interrupted. Check Delivery before issuing or sending again.";
@@ -74,8 +181,9 @@
     function logout(message="") {
         const previous=session;
         session=refreshing=null;
+        $("outgoing-mail")?.close();
         unmount();
-        choices.replaceChildren();
+        clear_picker();
         $("who").textContent=problem.textContent="";
         sign_out.hidden=picker.hidden=true;
         entry.hidden=false;
@@ -123,7 +231,12 @@
         const current=session;
         let response;
         try {response=await request("/functions/v1/receiptstudio",{...body,path,org},current.access_token);}
-        catch {throw Error(interrupted);}
+        catch {
+            if(path==="saveMail")throw Error("The connection was interrupted. Reopen outgoing email to check whether your changes were saved.");
+            if(path==="mailSettings")throw Error("Unable to load outgoing email settings. Check your connection and reopen outgoing email.");
+            if(path.endsWith("Organization"))throw Error("The connection was interrupted. Check the organization list before trying again.");
+            throw Error(interrupted);
+        }
         if(session!==current)throw Error(invalid);
         if(!response.ok) {
             const result=await response.json().catch(()=>({}));
@@ -171,6 +284,79 @@
             throw Error(`${completed} of ${items.length} downloads confirmed. ${error.message} Open Delivery to check saved receipts and download originals before issuing any more.`);
         }
     }
+    function clear_picker() {
+        const dialog=$("org-action");
+        if(dialog){dialog.close();dialog.remove();}
+        for(const element of [choices,actions,history_panel,org_status,problem])element.replaceChildren();
+    }
+    function manage(action,org) {
+        if(opening||!session||$("org-action"))return;
+        picker.append(copy("org-confirmation"));
+        const dialog=$("org-action"), editor=dialog.querySelector("form"), field=editor.elements.company;
+        const error=dialog.querySelector('[role="alert"]'), submit=dialog.querySelector('[type="submit"]');
+        const cancel=dialog.querySelector('[type="button"]'), name=dialog.querySelector(".org-name");
+        const remove=action==="delete", create=action==="create";
+        const label=create?"Create organization":remove?"Delete organization":"Restore organization";
+        $("org-title").textContent=label;
+        submit.textContent=label;
+        if(!create){name.textContent=org.name;name.hidden=false;}
+        if(remove)submit.className="danger";
+        $("org-help").textContent=create?
+            "Start with the registered name. Next, add the receipt details, logo and authorized signature.":
+            remove?"Everyone will lose access. Issued receipts, settings and delivery history will remain saved. You can restore the organization here.":
+            "This organization and its saved receipts will be available again. Review staff access before resuming work.";
+        field.closest("label").hidden=field.disabled=!create&&!remove;
+        field.previousElementSibling.textContent=create?"Registered organization name":"Type the exact name above to confirm";
+        const valid=()=>create?!!field.value.trim():!remove||field.value===org.name;
+        field.oninput=()=>{submit.disabled=!valid();error.textContent="";};
+        field.oninput();
+        let pending=false;
+        const close=()=>{dialog.close();dialog.remove();};
+        dialog.oncancel=event=>{event.preventDefault();if(!pending)close();};
+        cancel.onclick=close;
+        editor.onsubmit=async event=>{
+            event.preventDefault();
+            if(pending||!valid())return;
+            pending=true;
+            submit.disabled=cancel.disabled=field.disabled=true;
+            error.textContent="";
+            submit.textContent=create?"Creating…":remove?"Deleting…":"Restoring…";
+            try{
+                const payload=create?{company:field.value.trim()}:{name:org.name,version:org.version,confirm:true};
+                const result=await call(action+"Organization",org?.id,payload);
+                if(!dialog.isConnected)return;
+                close();
+                if(create)await choose("Organization created.",result.id);
+                else await choose(org.name+(remove?" was deleted. You can restore it below.":" was restored."));
+            }catch(e){
+                if(!dialog.isConnected)return;
+                pending=false;
+                submit.disabled=cancel.disabled=false;
+                field.disabled=!create&&!remove;
+                submit.textContent=label;
+                error.textContent=e.message;
+                cancel.textContent="Refresh list";
+                cancel.onclick=()=>{close();choose();};
+            }
+        };
+        dialog.showModal();
+        (field.disabled?cancel:field).focus();
+    }
+    function show_admin(deleted) {
+        actions.append(copy("create-button"));
+        actions.querySelector("button").onclick=()=>manage("create");
+        if(!deleted.length)return;
+        history_panel.append(copy("org-deleted"));
+        history_panel.querySelector(".org-count").textContent=deleted.length;
+        const list=history_panel.querySelector("ul");
+        for(const org of deleted) {
+            const row=copy("restore-row"), button=row.querySelector("button");
+            row.querySelector(".name").textContent=org.name;
+            button.setAttribute("aria-label","Restore "+org.name);
+            button.onclick=()=>manage("restore",org);
+            list.append(row);
+        }
+    }
     async function select(org) {
         if(opening || !session)return;
         opening=true;
@@ -199,23 +385,39 @@
             problem.textContent=e.message;
         } finally {opening=false;choices.removeAttribute("aria-busy");}
     }
-    async function choose(){
+    async function choose(message="",created){
         unmount();
-        choices.replaceChildren();
-        problem.textContent="";
+        clear_picker();
+        org_status.textContent=message;
         entry.hidden=true;
         picker.hidden=sign_out.hidden=false;
         picker.querySelector("h1").focus();
         try {
             const user=await call("me");
             $("who").textContent=user.account+(user.admin?" · Administrator":"");
+            if(user.admin===true)show_admin(user.deletedOrganizations||[]);
             for(const org of user.organizations){
                 const card=copy("organization");
                 card.querySelector(".name").textContent=org.name;
                 card.querySelector("a").onclick=event=>{event.preventDefault();select(org.id);};
+                if(user.admin===true){
+                    const mail=copy("mail-button"), outgoing=mail.querySelector("button");
+                    outgoing.title="Outgoing email for "+org.name;
+                    outgoing.setAttribute("aria-label",outgoing.title);
+                    outgoing.onclick=()=>{if(session&&!opening)open_outgoing(org,call,choose);};
+                    const remove=copy("delete-button"), button=remove.querySelector("button");
+                    button.title="Delete organization";
+                    button.setAttribute("aria-label","Delete "+org.name);
+                    button.onclick=()=>manage("delete",org);
+                    card.querySelector(".org-card").append(mail,remove);
+                }
                 choices.append(card);
             }
-            if(!user.organizations.length)problem.textContent="Ask your administrator for access to an organization.";
+            if(!user.organizations.length){
+                if(user.admin)choices.textContent="Create an organization to start preparing receipts.";
+                else problem.textContent="Ask your administrator for access to an organization.";
+            }
+            if(created && user.admin===true)await select(created);
         } catch(e) {if(session)logout(e.message);}
     }
     form.onsubmit=async event=>{

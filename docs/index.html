@@ -22,11 +22,67 @@
     <p role="status">Connecting to your workspace…</p>
     <noscript>Enable JavaScript to use Receipt Studio.</noscript></div></main>
   <main id="picker" class="workspace" hidden>
-    <div class="lead"><h1 tabindex="-1">Choose an organization</h1><p id="who"></p></div>
+    <div class="lead"><div><h1 tabindex="-1">Choose an organization</h1><p id="who"></p></div><div id="picker-actions"></div></div>
+    <div role="status" id="org-status"></div>
     <div class="choices"></div><div role="alert"></div>
+    <div id="org-history"></div>
   </main>
 </div>
-<template id="organization"><a href="#workspace"><span class="badge"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 16H8"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></svg></span><span class="name"></span><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a></template>
+<template id="organization"><div class="org-card"><a href="#workspace"><span class="badge"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 16H8"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></svg></span><span class="name"></span><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a></div></template>
+<template id="create-button"><button type="button" class="primary"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>New organization</button></template>
+<template id="mail-button"><button type="button" class="org-mail"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg></button></template>
+<template id="delete-button"><button type="button" class="org-delete"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></template>
+<template id="org-deleted">
+  <details><summary><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>Deleted organizations <span class="org-count"></span></summary>
+    <p>These organizations are unavailable to all users. Their records remain saved.</p>
+    <ul></ul>
+  </details>
+</template>
+<template id="restore-row"><li><span class="name"></span><button type="button"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>Restore</button></li></template>
+<template id="org-confirmation">
+  <dialog id="org-action" aria-labelledby="org-title" aria-describedby="org-help">
+    <form method="dialog">
+      <h2 id="org-title"></h2>
+      <strong class="org-name" hidden></strong>
+      <p id="org-help"></p>
+      <label><span></span><input name="company" type="text" required maxlength="180" autocomplete="off" spellcheck="false" autocapitalize="none"></label>
+      <div role="alert"></div>
+      <div class="org-buttons"><button type="button">Cancel</button><button type="submit" class="primary"></button></div>
+    </form>
+  </dialog>
+</template>
+<template id="outgoing-template">
+  <dialog id="outgoing-mail" aria-labelledby="outgoing-title" aria-describedby="outgoing-org">
+    <form method="dialog" autocomplete="off">
+      <div>
+        <h2 id="outgoing-title">Outgoing email</h2>
+        <p id="outgoing-org"></p>
+      </div>
+      <div role="status">Loading email settings…</div>
+      <fieldset hidden disabled>
+        <label>Sender email
+          <input name="from" type="email" maxlength="254" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="receipts@example.org" aria-describedby="outgoing-server" required>
+        </label>
+        <small id="outgoing-server">Google SMTP uses this address to sign in to smtp.gmail.com on port 465 with TLS.</small>
+        <label>Google app password
+          <input type="password" name="password" autocomplete="off" maxlength="128" spellcheck="false" aria-describedby="outgoing-hint">
+        </label>
+        <small id="outgoing-hint"></small>
+        <div class="outgoing-delivery">
+          <label class="option"><input name="enabled" type="checkbox" aria-describedby="outgoing-policy">Enable receipt emails</label>
+          <p id="outgoing-policy">Staff must review and confirm each delivery separately.</p>
+        </div>
+        <p>Saving a new password or enabling delivery checks the Google sign-in. No email is sent during this check.</p>
+      </fieldset>
+      <div role="alert" tabindex="-1"></div>
+      <div class="org-buttons">
+        <button type="button">Cancel</button>
+        <button type="submit" class="primary" hidden disabled>Save settings</button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
 <template id="login"><main class="entry"><div class="hero"><svg class="art" width="420" height="185" viewBox="0 0 420 185" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
 <defs>
  <linearGradient id="paper" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f6f4ff"/></linearGradient>
