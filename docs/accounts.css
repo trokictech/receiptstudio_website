@@ -118,14 +118,14 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
     .org-card:has(.org-team) a{padding-left:16px}
 }
 
-#outgoing-mail{border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;width:min(490px,94%);max-height:92dvh;padding:clamp(18px,5vw,26px);color:inherit}
+#outgoing-mail{border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;width:min(500px,94%);max-height:92dvh;padding:clamp(18px,5vw,26px);color:inherit}
 #outgoing-mail::backdrop{background:#1917345e;backdrop-filter:blur(3px)}
 #outgoing-mail h2{margin:0;letter-spacing:-.035em;font-size:1.32rem}
 #outgoing-org{margin-top:2px;font-weight:500}
-#outgoing-mail form,#outgoing-mail fieldset{grid-template-columns:minmax(0,1fr);gap:14px}
+#outgoing-mail form,#outgoing-mail fieldset,#outgoing-mail .outgoing-manual{grid-template-columns:minmax(0,1fr);gap:14px}
 #outgoing-mail input,#outgoing-mail label{min-width:0}
 #outgoing-mail select{width:100%;min-width:0;padding:10px 8px;border-radius:9px;border:1px solid #dce0e9;min-height:43px;background:white;color:inherit;font-family:inherit;font-weight:400;font-size:1rem}
-#outgoing-mail small{margin-top:-9px}
+#outgoing-mail .outgoing-manual small{margin-top:-9px}
 #outgoing-mail small,#outgoing-mail fieldset p{font-size:.86rem;line-height:1.45}
 #outgoing-mail a{display:inline;border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 #outgoing-mail #outgoing-change{color:#83500d;background:#fff5df;padding:9px 13px;border-radius:9px}
@@ -142,8 +142,36 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 }
 @media(max-width:500px){
     #outgoing-mail input::placeholder{font-size:.85rem}
-    #outgoing-mail form,#outgoing-mail fieldset{gap:12px}
-    #outgoing-mail small{margin-top:-6px}
+    #outgoing-mail form,#outgoing-mail fieldset,#outgoing-mail .outgoing-manual{gap:12px}
+    #outgoing-mail .outgoing-manual small{margin-top:-6px}
+}
+#outgoing-mail .outgoing-services,#outgoing-mail .outgoing-manual{display:grid;gap:9px}
+#outgoing-mail .outgoing-services button{display:grid;grid-template-columns:21px minmax(0,1fr) auto;align-items:center;text-align:left;gap:10px;padding:12px 15px}
+#outgoing-mail .outgoing-services button:hover:enabled{background:#faf9ff;border-color:#a996f2}
+#outgoing-mail .outgoing-services button:disabled{cursor:default;background:#f8f9fc;opacity:1;color:#576077}
+#outgoing-mail .outgoing-services small{font-size:.78rem;font-weight:500;color:#865510}
+#outgoing-mail #outgoing-guide{margin-top:-5px}
+#outgoing-mail details{border-bottom:1px solid var(--rule)}
+#outgoing-mail summary{padding:11px 0;font-size:.92rem}
+#outgoing-mail summary span{font-size:.8rem;color:#626a80;font-weight:400}
+#outgoing-mail .outgoing-manual{padding:2px 0 14px}
+#outgoing-current{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:10px 13px;gap:6px 10px;border-radius:10px;background:#ebf8f3}
+#outgoing-current div{min-width:0;flex:1 1 160px}
+#outgoing-current strong{font-size:.86rem;color:#0c7054}
+#outgoing-mail #outgoing-disconnect{padding:6px 0;min-height:34px;font-size:.86rem;background:transparent;border:0;color:#a4213d}
+#outgoing-disconnect:hover{text-decoration:underline}
+#outgoing-confirm h3{margin:0 0 5px;font-size:1.08rem}
+#outgoing-confirm strong{overflow-wrap:anywhere}
+#outgoing-confirm p{margin:10px 0 18px}
+#outgoing-mail #outgoing-remove{background:#b12a42;color:white;border-color:#a22942}
+@media(max-width:430px){
+    #outgoing-mail .outgoing-services button{grid-template-columns:21px minmax(0,1fr);gap:0 9px;padding:10px 12px}
+    #outgoing-mail .outgoing-services small{grid-column:2}
+    #outgoing-mail summary{gap:7px}
+    #outgoing-confirm button{width:100%}
+    #outgoing-mail{padding-block:15px}
+    #outgoing-mail form,#outgoing-mail fieldset{gap:9px}
+    #outgoing-mail .outgoing-delivery{padding:10px 12px}
 }
 
 #team{width:min(660px,95%);max-height:92dvh;color:inherit;border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;padding:0;overflow:hidden}
@@ -198,4 +226,39 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
     #team .team-controls button{padding-inline:6px}
     #team-review .org-buttons{gap:7px;flex-wrap:wrap}
     #team-review .org-buttons button{padding-inline:10px}
+}
+
+#picker-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#picker-actions button{white-space:nowrap}
+#picker-actions .site-mail-open:hover,#site-mail button[type=submit]:hover:enabled{border-color:#a996f2;background:#faf9ff}
+#site-mail{width:min(500px,94%);max-height:92dvh;border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;color:inherit;padding:clamp(18px,5vw,26px);overflow-wrap:anywhere}
+#site-mail::backdrop{background:#1917345e;backdrop-filter:blur(3px)}
+#site-mail h2:focus{outline:none}
+#site-mail h2{margin:0 0 5px;letter-spacing:-.035em;font-size:1.32rem}
+#site-mail form,#site-mail fieldset{grid-template-columns:minmax(0,1fr);gap:14px}
+#site-mail fieldset p{font-size:.87rem}
+#site-mail dl{display:grid;grid-template-columns:auto minmax(0,1fr);margin:0;gap:9px 15px;font-size:.91rem;background:#f5f3ff;padding:14px;border-radius:11px}
+#site-mail dt{color:#5a5874}
+#site-mail dd{margin:0;font-weight:600}
+#site-mail button[type=submit]{gap:10px}
+#site-mail button:disabled{cursor:default}
+#site-mail-current{padding:10px 13px;background:#ebf8f3;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 10px;border-radius:10px}
+#site-mail-current strong{font-size:.88rem;color:#0c7054}
+#site-mail-disconnect{padding:6px 0;min-height:34px;font-size:.86rem;background:transparent;border:0;color:#a4213d}
+#site-mail-disconnect:hover{text-decoration:underline}
+#site-mail-pending{display:grid;gap:7px;padding:11px 14px;border-radius:10px;background:#fff5df}
+#site-mail-pending p{color:#83500d}
+#site-mail [role=status]{font-size:.92rem;color:#515673}
+#site-mail [role=status]:empty,#site-mail .org-buttons:has(#site-mail-close[hidden]){display:none}
+#site-mail .org-buttons{justify-content:flex-end;gap:9px;flex-wrap:wrap}
+#site-mail-confirm h3{margin:0 0 5px;font-size:1.08rem}
+#site-mail-confirm p{margin:10px 0 18px}
+#site-mail-remove{background:#b12a42;color:white;border-color:#a22942}
+@media(max-width:500px){
+    #site-mail form,#site-mail fieldset{gap:11px}
+    #site-mail dl{grid-template-columns:minmax(0,1fr);gap:1px}
+    #site-mail dt:not(:first-child){margin-top:9px}
+    #picker-actions{width:100%}
+    #picker-actions button{flex:1 1 auto}
+    #site-mail .org-buttons button{width:100%}
 }

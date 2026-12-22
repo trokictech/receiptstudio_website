@@ -30,6 +30,7 @@
 </div>
 <template id="organization"><div class="org-card"><a href="#workspace"><span class="badge"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 16H8"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></svg></span><span class="name"></span><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a></div></template>
 <template id="create-button"><button type="button" class="primary"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>New organization</button></template>
+<template id="site-mail-button"><button type="button" class="site-mail-open"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg>Account email</button></template>
 <template id="mail-button"><button type="button" class="org-mail"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg></button></template>
 <template id="team-button"><button type="button" class="org-team"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg></button></template>
 <template id="delete-button"><button type="button" class="org-delete"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></template>
@@ -59,36 +60,70 @@
         <h2 id="outgoing-title">Outgoing email</h2>
         <p id="outgoing-org"></p>
       </div>
-      <div role="status">Loading email settings.</div>
       <fieldset hidden disabled>
-        <label>Email provider
-          <select name="provider" required>
-            <option value="gmail">Gmail / Google Workspace</option>
-            <option value="yahoo">Yahoo Mail</option>
-            <option value="microsoft">Outlook, Hotmail, Microsoft 365</option>
-            <option value="aol">AOL</option>
-            <option value="fastmail">Fastmail</option>
-          </select>
-        </label>
+        <div id="outgoing-current" hidden>
+          <div><strong></strong><p></p></div>
+          <button type="button" id="outgoing-disconnect">Disconnect</button>
+        </div>
         <label>Sender email
-          <input name="from" type="email" maxlength="254" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="receipts@example.org" aria-describedby="outgoing-server" required>
+          <input name="from" type="email" maxlength="254" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="receipts@example.org" required>
         </label>
-        <small id="outgoing-server"></small>
-        <label id="outgoing-credential"><span></span>
-          <input type="password" name="password" autocomplete="off" maxlength="128" spellcheck="false" aria-describedby="outgoing-hint">
-        </label>
-        <small id="outgoing-hint"><span></span> <a target="_blank" rel="noopener noreferrer"></a></small>
-        <label class="option" hidden><input name="connect" type="checkbox"><span></span></label>
-        <p id="outgoing-change" hidden>Saving this change removes the previous email connection.</p>
         <div class="outgoing-delivery">
           <label class="option"><input name="enabled" type="checkbox" aria-describedby="outgoing-policy">Enable receipt emails</label>
-          <p id="outgoing-policy">Staff must review and confirm each delivery separately.</p>
+          <p id="outgoing-policy">Setup sends no email. Staff confirm each delivery.</p>
         </div>
-        <p>No email is sent during setup.</p>
+        <div class="outgoing-services">
+          <button type="button" data-service="google">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" fill="none" stroke-width="3.6">
+              <path d="M3 6a8 8 0 0 1 12.5-1.8" stroke="#e94235"/>
+              <path d="M3 14a8 8 0 0 1 0-8" stroke="#fabb05"/>
+              <path d="M15.5 15.8A8 8 0 0 1 3 14" stroke="#34a853"/>
+              <path d="M10 10h8q0 3.5-2.6 5.9" stroke="#4285f4"/>
+            </svg>
+            <span>Connect with Google</span><small hidden>Setup pending</small>
+          </button>
+          <button type="button" data-service="microsoft">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 19 19">
+              <path fill="#f35325" d="M0 0h9v9H0z"/><path fill="#81bc06" d="M10 0h9v9h-9z"/>
+              <path fill="#05a6f0" d="M0 10h9v9H0z"/><path fill="#ffba08" d="M10 10h9v9h-9z"/>
+            </svg>
+            <span>Connect with Microsoft</span><small hidden>Setup pending</small>
+          </button>
+        </div>
+        <p id="outgoing-guide"></p>
+        <details>
+          <summary>Advanced settings <span>Manual SMTP</span></summary>
+          <div class="outgoing-manual">
+            <label>Email provider
+              <select name="provider">
+                <option value="gmail">Gmail / Google Workspace</option>
+                <option value="yahoo">Yahoo Mail</option>
+                <option value="aol">AOL</option>
+                <option value="fastmail">Fastmail</option>
+              </select>
+            </label>
+            <small id="outgoing-server"></small>
+            <label id="outgoing-credential"><span></span>
+              <input type="password" name="password" disabled autocomplete="off" maxlength="128" spellcheck="false" aria-describedby="outgoing-hint">
+            </label>
+            <small id="outgoing-hint"><span></span> <a target="_blank" rel="noopener noreferrer"></a></small>
+          </div>
+        </details>
+        <p id="outgoing-change" hidden>Saving a different sender or provider replaces the saved connection.</p>
       </fieldset>
+      <div id="outgoing-confirm" hidden>
+        <h3>Disconnect this sender?</h3>
+        <strong></strong>
+        <p>This turns off receipt emails for this organization and removes its saved credentials from Receipt Studio only. To revoke access at your provider, use your account security settings.</p>
+        <div class="org-buttons">
+          <button type="button" id="outgoing-keep">Keep connection</button>
+          <button type="button" id="outgoing-remove">Disconnect sender</button>
+        </div>
+      </div>
+      <div role="status">Loading email settings.</div>
       <div role="alert" tabindex="-1"></div>
-      <div class="org-buttons">
-        <button type="button">Cancel</button>
+      <div class="org-buttons" id="outgoing-actions">
+        <button id="outgoing-cancel" type="button">Cancel</button>
         <button type="submit" class="primary" hidden disabled>Save settings</button>
       </div>
     </form>
@@ -129,6 +164,55 @@
         </div>
       </div>
     </div>
+  </dialog>
+</template>
+
+<template id="site-mail-template">
+  <dialog id="site-mail" aria-labelledby="site-mail-title" aria-describedby="site-mail-help">
+    <form method="dialog" autocomplete="off">
+      <div>
+        <h2 id="site-mail-title" tabindex="-1">Account email</h2>
+        <p id="site-mail-help">Use this sender for invitations and password resets. Receipt emails are managed separately.</p>
+      </div>
+      <fieldset hidden disabled>
+        <div id="site-mail-current" hidden>
+          <strong>Google account connected</strong>
+          <button type="button" id="site-mail-disconnect">Disconnect</button>
+        </div>
+        <dl>
+          <dt>Google account</dt>
+          <dd id="site-mail-account"></dd>
+          <dt>Send as</dt>
+          <dd id="site-mail-from"></dd>
+        </dl>
+        <p>Sign in with the Google account above. Before connecting, check the alias in Gmail under Settings &gt; Accounts &gt; Send mail as.</p>
+        <button type="submit"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" fill="none" stroke-width="3.6">
+              <path d="M3 6a8 8 0 0 1 12.5-1.8" stroke="#e94235"/>
+              <path d="M3 14a8 8 0 0 1 0-8" stroke="#fabb05"/>
+              <path d="M15.5 15.8A8 8 0 0 1 3 14" stroke="#34a853"/>
+              <path d="M10 10h8q0 3.5-2.6 5.9" stroke="#4285f4"/>
+            </svg>
+          <span>Connect with Google</span>
+        </button>
+        <div id="site-mail-pending" hidden>
+          <p id="site-mail-google" hidden>The site owner must finish Google app registration.</p>
+          <p id="site-mail-hook" hidden>The site owner must finish setting up the Supabase Send Email hook.</p>
+        </div>
+        <p>Connecting sends no test email.</p>
+      </fieldset>
+      <div id="site-mail-confirm" hidden>
+        <h3>Disconnect account email?</h3>
+        <strong></strong>
+        <p>Invitations and password reset emails will stop across Receipt Studio until a sender is reconnected. This removes the saved credentials from Receipt Studio only.</p>
+        <div class="org-buttons">
+          <button type="button" id="site-mail-keep">Keep connection</button>
+          <button type="button" id="site-mail-remove">Disconnect sender</button>
+        </div>
+      </div>
+      <div role="status">Loading account email settings.</div>
+      <div role="alert" tabindex="-1"></div>
+      <div class="org-buttons"><button type="button" id="site-mail-close">Close</button></div>
+    </form>
   </dialog>
 </template>
 

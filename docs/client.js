@@ -1,3 +1,56 @@
+function authorize_mailbox(key,start,signal) {
+    "use strict";
+    const providers={
+        google:{name:"Google",origin:"https://accounts.google.com",prefix:"rsgo-"},
+        microsoft:{name:"Microsoft",origin:"https://login.microsoftonline.com",prefix:"rsms-"}
+    };
+    if(!Object.hasOwn(providers,key))throw Error("Unsupported email provider.");
+    const {name,origin,prefix}=providers[key];
+    signal.throwIfAborted();
+    /* Open during the submit gesture. The server holds the verifier and
+       exchanges the one-time code. Only the callback can complete this dialog. */
+    const popup=window.open("about:blank","_blank","popup,width=520,height=720");
+    if(!popup)throw Error("Allow pop-ups for Receipt Studio, then try connecting again.");
+    return new Promise((resolve,reject)=>{
+        let state=null, finished=false;
+        const expires=Date.now()+5*60*1000;
+        const timer=setInterval(()=>{
+            if(popup.closed)finish(Error(name+" sign-in was closed. Your changes have not been saved."));
+            else if(Date.now()>=expires)finish(Error(name+" sign-in timed out. Try connecting again."));
+        },500);
+        function finish(reason,result) {
+            if(finished)return;
+            finished=true;
+            clearInterval(timer);
+            window.removeEventListener("message",receive);
+            signal.removeEventListener("abort",cancel);
+            popup.close();
+            if(reason)reject(reason);
+            else resolve(result);
+        }
+        function receive(event) {
+            if(finished||!state||event.source!==popup||event.origin!==location.origin)return;
+            const data=event.data;
+            if(data?.kind!==key+"-mail"||data.state!==state)return;
+            if(data.error||typeof data.code!=="string"||!data.code.trim())
+                return finish(Error(name+" sign-in was cancelled or denied. Your changes have not been saved."));
+            finish(null,{state,code:data.code});
+        }
+        const cancel=()=>finish(Error(name+" sign-in cancelled."));
+        signal.addEventListener("abort",cancel,{once:true});
+        window.addEventListener("message",receive);
+        Promise.resolve().then(start).then(result=>{
+            if(finished)return;
+            const url=new URL(result.url);
+            if(url.protocol!=="https:"||url.origin!==origin||url.username||url.password||
+               typeof result.state!=="string"||!result.state.startsWith(prefix)||url.searchParams.get("state")!==result.state)
+                throw Error("Receipt Studio could not verify the "+name+" sign-in link. Please try again.");
+            state=result.state;
+            popup.location.replace(url.href);
+        }).catch(finish);
+    });
+}
+
 async function open_outgoing(org,call,choose) {
     "use strict";
     const picker=document.getElementById("picker");
@@ -7,7 +60,8 @@ async function open_outgoing(org,call,choose) {
             guide:"Turn on 2-Step Verification and create an app password in your Google Account."},
         yahoo:{name:"Yahoo",host:"smtp.mail.yahoo.com",help:"https://help.yahoo.com/kb/SLN15241.html",
             guide:"Create an app password in Yahoo Account Security under External connections."},
-        microsoft:{name:"Microsoft",help:"https://learn.microsoft.com/en-us/graph/permissions-reference#mailsend"},
+        google:{name:"Google"},
+        microsoft:{name:"Microsoft"},
         aol:{name:"AOL",host:"smtp.aol.com",help:"https://help.aol.com/articles/create-and-manage-app-password",
             guide:"Create an app password in the sender's AOL account security settings."},
         fastmail:{name:"Fastmail",host:"smtp.fastmail.com",help:"https://www.fastmail.com/help/articles/360058752854/",
@@ -15,18 +69,22 @@ async function open_outgoing(org,call,choose) {
     };
     const copy=document.getElementById("outgoing-template").content.cloneNode(true);
     const dialog=copy.querySelector("dialog"), form=dialog.querySelector("form");
-    const {from,password,enabled,provider,connect}=form.elements, fields=form.querySelector("fieldset");
+    const {from,password,enabled,provider}=form.elements, fields=form.querySelector("fieldset");
     const status=form.querySelector('[role="status"]'), error=form.querySelector('[role="alert"]');
-    const cancel=form.querySelector('[type="button"]'), submit=form.querySelector('[type="submit"]');
+    const cancel=form.querySelector("#outgoing-cancel"), submit=form.querySelector('[type="submit"]');
     const credential=form.querySelector("#outgoing-credential"), server=form.querySelector("#outgoing-server");
     const hint=form.querySelector("#outgoing-hint span"), help=form.querySelector("#outgoing-hint a");
-    const change=form.querySelector("#outgoing-change"), reconnect=connect.closest("label");
+    const change=form.querySelector("#outgoing-change"), manual=form.querySelector("details");
+    const services=form.querySelectorAll("[data-service]"), guide=form.querySelector("#outgoing-guide");
+    const current=form.querySelector("#outgoing-current"), actions=form.querySelector("#outgoing-actions");
+    const confirm=form.querySelector("#outgoing-confirm"), disconnect=form.querySelector("#outgoing-disconnect");
+    const keep=form.querySelector("#outgoing-keep"), remove=form.querySelector("#outgoing-remove");
     const active=()=>dialog.isConnected&&dialog.open;
-    let pending=false, stop_sign_in=null;
+    let pending=false, authorization=null;
     form.querySelector("#outgoing-org").textContent=org.name;
     function clear() {
         window.removeEventListener("pagehide",close);
-        stop_sign_in?.();
+        authorization?.abort();
         password.value="";
         form.reset();
         dialog.remove();
@@ -36,7 +94,7 @@ async function open_outgoing(org,call,choose) {
         clear();
     }
     dialog.onclose=clear;
-    dialog.oncancel=event=>{event.preventDefault();if(!pending||stop_sign_in)close();};
+    dialog.oncancel=event=>{event.preventDefault();if(!pending||authorization)close();};
     cancel.onclick=close;
     form.onsubmit=event=>event.preventDefault();
     window.addEventListener("pagehide",close);
@@ -47,8 +105,8 @@ async function open_outgoing(org,call,choose) {
     try {
         settings=await call("mailSettings",org.id);
         if(!active())return;
-        provider.value=settings.provider||"gmail";
-        if(!provider.value)throw Error("This email provider is unavailable. Refresh Receipt Studio and try again.");
+        if(!Object.hasOwn(providers,settings.provider||"gmail"))
+            throw Error("This email provider is unavailable. Refresh Receipt Studio and try again.");
     } catch(e) {
         if(!active())return;
         status.hidden=true;
@@ -56,136 +114,137 @@ async function open_outgoing(org,call,choose) {
         cancel.textContent="Close";
         return;
     }
-    const sender=settings.from||"", original=provider.value;
+    const sender=settings.from||"", original=settings.provider||"gmail", existing=providers[original];
+    const configured=settings.configured===true;
+    const matches=key=>configured&&key===original&&sender.toLowerCase()===from.value.trim().toLowerCase();
+    const ready=key=>settings[key+"Ready"]===true;
+    const account={version:org.version,revision:settings.revision};
     from.value=sender;
+    if(existing.host)provider.value=original;
     enabled.checked=settings.enabled===true;
-    fields.disabled=fields.hidden=submit.disabled=submit.hidden=false;
+    fields.disabled=fields.hidden=false;
     status.hidden=true;
-    const microsoft=()=>provider.value==="microsoft";
-    const configured=()=>settings.configured&&provider.value===original&&sender.toLowerCase()===from.value.trim().toLowerCase();
-    const connecting=()=>microsoft()&&settings.microsoftReady&&(connect.checked||enabled.checked&&!configured());
-    function update() {
-        const saved=configured(), service=providers[provider.value];
-        change.hidden=!settings.configured||saved;
-        credential.hidden=password.disabled=microsoft();
-        password.required=!microsoft()&&enabled.checked&&!saved;
-        enabled.disabled=microsoft()&&!settings.microsoftReady;
-        if(enabled.disabled)enabled.checked=false;
-        reconnect.hidden=connect.disabled=!microsoft()||!settings.microsoftReady||(!saved&&enabled.checked);
-        if(connect.disabled)connect.checked=false;
-        if(microsoft()) {
-            password.value="";
-            server.textContent="Use the primary address of the Microsoft mailbox.";
-            hint.textContent=!settings.microsoftReady?
-                "The Receipt Studio owner must register the Microsoft app. You can save this address with delivery off.":
-                saved?"This Microsoft account is connected.":
-                "Sign in to Microsoft in a separate window and allow Receipt Studio to send mail.";
-            help.href=settings.microsoftReady?service.help:"https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app";
-            help.textContent=settings.microsoftReady?"Microsoft permissions":"App registration guide";
-            connect.nextElementSibling.textContent=saved?"Reconnect this account when saving":"Connect now with delivery off";
-        } else {
-            server.textContent="Uses "+service.host+" on port 465 with TLS.";
-            credential.firstElementChild.textContent=service.name+" app password";
-            password.placeholder=saved?"Leave blank to keep saved password":
-                password.required?"Required for delivery":"Optional while delivery is off";
-            hint.textContent=saved?"Enter a new app password only to replace the saved one.":service.guide;
-            help.href=service.help;
-            help.textContent=service.name+" instructions";
+    if(configured) {
+        current.hidden=false;
+        current.querySelector("strong").textContent=existing.name+(existing.host?" SMTP":"")+" connected. Delivery "+(settings.enabled?"on.":"off.");
+        current.querySelector("p").textContent=sender;
+        confirm.querySelector("strong").textContent=sender;
+    }
+    const pending_setup=[];
+    for(const button of services) {
+        const key=button.dataset.service;
+        if(!ready(key)) {
+            button.disabled=true;
+            button.querySelector("small").hidden=false;
+            pending_setup.push(providers[key].name);
         }
-        submit.textContent=connecting()?"Connect and save":password.value||enabled.checked?"Verify and save":"Save settings";
+        button.onclick=()=>save(key,true);
+    }
+    const pending_hint="The Receipt Studio owner must finish "+pending_setup.join(" and ")+" setup.";
+    function update() {
+        if(pending||!active())return;
+        const service=providers[provider.value], saved=matches(provider.value);
+        for(const button of services) {
+            const key=button.dataset.service;
+            button.querySelector("span").textContent=(matches(key)?"Reconnect with ":"Connect with ")+providers[key].name;
+        }
+        const guidance=pending_setup.length?pending_hint+" You can use an app password under Advanced settings.":
+            "Sign in with your primary Gmail, Google Workspace, Outlook, Hotmail or Microsoft 365 address.";
+        guide.textContent=configured&&pending_setup.length<2?"Connecting another account replaces the saved connection."+
+            (pending_setup.length?" "+pending_hint:""):guidance;
+        change.hidden=!configured||!manual.open||saved;
+        provider.disabled=password.disabled=!manual.open;
+        password.required=manual.open&&!saved&&(enabled.checked||configured);
+        if(!manual.open)password.value="";
+        server.textContent="Uses "+service.host+" on port 465 with TLS.";
+        credential.firstElementChild.textContent=service.name+" app password";
+        password.placeholder=saved?"Leave blank to keep saved password":
+            password.required?"Required to connect":"Optional while delivery is off";
+        hint.textContent=saved?"Enter a new app password only to replace the saved one.":service.guide;
+        help.href=service.help;
+        help.textContent=service.name+" instructions";
+        const can_save=manual.open||matches(original);
+        submit.hidden=submit.disabled=!can_save;
+        submit.textContent=manual.open&&password.value?"Verify and save":"Save settings";
+        enabled.disabled=!manual.open&&pending_setup.length===2&&!configured;
     }
     from.oninput=provider.onchange=()=>{
-        /* A password or a request to reconnect belongs to one sender and provider. */
+        /* A password entered for one address or provider cannot follow an edit. */
         password.value=error.textContent="";
-        connect.checked=false;
         update();
     };
-    enabled.onchange=connect.onchange=password.oninput=update;
+    enabled.onchange=password.oninput=manual.ontoggle=update;
     update();
 
-    function microsoft_sign_in(account) {
-        /* Open during the submit gesture. The server holds the verifier and
-           exchanges the one-time code. Only the callback can complete this dialog. */
-        const popup=window.open("about:blank","_blank","popup,width=520,height=720");
-        if(!popup)throw Error("Allow pop-ups for Receipt Studio, then try connecting again.");
-        return new Promise((resolve,reject)=>{
-            let state=null, finished=false;
-            const expires=Date.now()+5*60*1000;
-            const timer=setInterval(()=>{
-                if(popup.closed)finish(Error("Microsoft sign-in was closed. Your changes have not been saved."));
-                else if(Date.now()>=expires)finish(Error("Microsoft sign-in timed out. Try connecting again."));
-            },500);
-            function finish(reason,result) {
-                if(finished)return;
-                finished=true;
-                clearInterval(timer);
-                window.removeEventListener("message",receive);
-                stop_sign_in=null;
-                popup.close();
-                if(reason)reject(reason);
-                else resolve(result);
-            }
-            function receive(event) {
-                if(!active()||!state||event.source!==popup||event.origin!==location.origin)return;
-                const data=event.data;
-                if(data?.kind!=="microsoft-mail"||data.state!==state)return;
-                if(data.error||typeof data.code!=="string"||!data.code.trim())
-                    return finish(Error("Microsoft sign-in was cancelled or denied. Your changes have not been saved."));
-                finish(null,{state,code:data.code});
-            }
-            stop_sign_in=()=>finish(Error("Microsoft sign-in cancelled."));
-            window.addEventListener("message",receive);
-            call("microsoftStart",org.id,account).then(start=>{
-                if(finished||!active())return;
-                const url=new URL(start.url);
-                if(url.protocol!=="https:"||url.origin!=="https://login.microsoftonline.com"||url.username||url.password||
-                   typeof start.state!=="string"||!start.state.startsWith("rsms-")||url.searchParams.get("state")!==start.state)
-                    throw Error("Receipt Studio could not verify the Microsoft sign-in link. Please try again.");
-                state=start.state;
-                popup.location.replace(url.href);
-            }).catch(finish);
-        });
-    }
-    form.onsubmit=async event=>{
-        event.preventDefault();
+    function confirmation(show) {
         if(pending||!active())return;
+        password.value=error.textContent="";
+        confirm.hidden=!show;
+        fields.hidden=fields.disabled=actions.hidden=show;
         update();
-        if(!form.reportValidity())return;
-        if(password.value&&!password.value.trim()) {
-            password.value="";
-            update();
-            error.textContent="Enter an app password or leave the field empty.";
-            password.focus();
-            return;
+        (show?keep:disconnect).focus();
+    }
+    disconnect.onclick=()=>confirmation(true);
+    keep.onclick=()=>confirmation(false);
+    remove.onclick=()=>save(original,false,true);
+
+    form.onsubmit=event=>{
+        event.preventDefault();
+        if(!confirm.hidden||pending)return;
+        if(manual.open||matches(original))save(manual.open?provider.value:original);
+    };
+    async function save(key,connect=false,removing=false) {
+        if(pending||!active()||removing===confirm.hidden)return;
+        if(connect&&!ready(key))return;
+        update();
+        if(!removing&&!from.reportValidity())return;
+        if(connect||removing)password.value="";
+        else {
+            if(!form.reportValidity())return;
+            if(password.value&&!password.value.trim()) {
+                password.value="";
+                update();
+                error.textContent="Enter an app password or leave the field empty.";
+                password.focus();
+                return;
+            }
         }
         pending=true;
         error.textContent="";
-        fields.disabled=submit.disabled=true;
-        const sign_in=connecting(), verify=!!password.value||enabled.checked;
-        cancel.disabled=!sign_in;
-        submit.textContent=sign_in?"Connecting...":verify?"Verifying...":"Saving...";
-        status.textContent=sign_in?"Finish signing in to Microsoft in the new window.":
-            verify?"Checking the sender's sign-in.":"Saving email settings.";
+        fields.disabled=submit.disabled=remove.disabled=keep.disabled=true;
+        cancel.disabled=!connect;
+        status.textContent=connect?"Finish signing in to "+providers[key].name+" in the new window.":
+            removing?"Disconnecting the saved sender.":"Saving email settings.";
         status.hidden=false;
         let saved;
         try {
-            const account={version:org.version,revision:settings.revision,from:from.value.trim()};
-            const payload={...account,provider:provider.value,enabled:enabled.checked};
-            if(sign_in) {
-                Object.assign(payload,await microsoft_sign_in(account));
-                if(!active())return;
-                cancel.disabled=true;
-                submit.textContent="Saving...";
-                status.textContent="Verifying the Microsoft account and saving settings.";
-            } else if(!microsoft()) {
-                Object.assign(payload,{host:providers[provider.value].host,port:465,password:password.value||undefined});
-                password.value="";
+            if(removing) {
+                saved=await call("disconnectMail",org.id,{...account,from:sender,provider:original,confirm:true});
+                if(saved.configured!==false||saved.enabled!==false)
+                    throw Error("The sender may still be connected. Reopen outgoing email to check.");
+            } else {
+                const request={...account,from:from.value.trim()};
+                const payload={...request,provider:key,enabled:enabled.checked};
+                if(connect) {
+                    authorization=new AbortController();
+                    try {
+                        const start=()=>call(key+"Start",org.id,request);
+                        Object.assign(payload,await authorize_mailbox(key,start,authorization.signal));
+                    } finally {authorization=null;}
+                    if(!active())return;
+                    cancel.disabled=true;
+                    status.textContent="Verifying the "+providers[key].name+" account and saving settings.";
+                } else if(providers[key].host) {
+                    Object.assign(payload,{host:providers[key].host,port:465,password:password.value||undefined});
+                    password.value="";
+                }
+                saved=await call("saveMail",org.id,payload);
             }
-            saved=await call("saveMail",org.id,payload);
         } catch(e) {
             if(!active())return;
             pending=false;
-            fields.disabled=submit.disabled=cancel.disabled=false;
+            fields.disabled=removing;
+            submit.disabled=cancel.disabled=remove.disabled=keep.disabled=false;
             status.hidden=true;
             error.textContent=e.message||"Could not save email settings. Reopen them to check before trying again.";
             update();
@@ -194,9 +253,10 @@ async function open_outgoing(org,call,choose) {
         } finally {password.value="";}
         if(!active())return;
         close();
-        await choose("Email settings saved for "+org.name+". Delivery is "+(saved.enabled?"enabled.":"off."));
-    };
-    provider.focus();
+        await choose(removing?"Sender disconnected for "+org.name+". Delivery is off.":
+            "Email settings saved for "+org.name+". Delivery is "+(saved.enabled?"enabled.":"off."));
+    }
+    from.focus();
 }
 
 async function open_team(org,user,call) {
@@ -426,6 +486,118 @@ async function open_team(org,user,call) {
     await load();
 }
 
+async function open_site_mail(user,call) {
+    "use strict";
+    const picker=document.getElementById("picker");
+    if(user.admin!==true||picker.hidden||picker.querySelector("dialog[open]"))return;
+    const copy=document.getElementById("site-mail-template").content.cloneNode(true);
+    const dialog=copy.querySelector("dialog"), get=selector=>dialog.querySelector(selector);
+    const form=get("form"), fields=get("fieldset");
+    const current=get("#site-mail-current"), pending=get("#site-mail-pending"), review=get("#site-mail-confirm");
+    const connect=get('[type="submit"]'), disconnect=get("#site-mail-disconnect");
+    const keep=get("#site-mail-keep"), remove=get("#site-mail-remove"), close=get("#site-mail-close");
+    const status=get('[role="status"]'), problem=get('[role="alert"]');
+    const active=()=>dialog.isConnected&&dialog.open&&!picker.hidden;
+    const valid_account=value=>typeof value==="string"&&/^[^@\s]+@trokic\.tech$/i.test(value);
+    let settings=null, saving=false, authorization=null;
+
+    function clear() {
+        window.removeEventListener("pagehide",dismiss);
+        authorization?.abort();
+        settings=null;
+        form.reset();
+        dialog.remove();
+    }
+    function dismiss() {
+        dialog.close();
+        clear();
+    }
+    function show(result,message) {
+        if(!valid_account(result.account)||typeof result.from!=="string"||!result.from)
+            throw Error("The site owner must configure the Google Workspace account and sender alias.");
+        settings=result;
+        current.hidden=!settings.configured;
+        get("#site-mail-account").textContent=settings.account;
+        get("#site-mail-from").textContent=review.querySelector("strong").textContent=settings.from;
+        connect.querySelector("span").textContent=settings.configured?"Reconnect with Google":"Connect with Google";
+        pending.hidden=settings.googleReady&&settings.hookReady;
+        get("#site-mail-google").hidden=settings.googleReady===true;
+        get("#site-mail-hook").hidden=settings.hookReady===true;
+        connect.disabled=settings.googleReady!==true;
+        review.hidden=true;
+        close.hidden=fields.hidden=fields.disabled=false;
+        status.textContent=message;
+    }
+    function confirm(removing) {
+        if(saving||!active()||!settings?.configured)return;
+        close.hidden=fields.hidden=fields.disabled=removing;
+        review.hidden=!removing;
+        problem.textContent=status.textContent="";
+        (removing?keep:disconnect).focus();
+    }
+    async function save(removing) {
+        if(!active()||saving||!settings||removing===review.hidden)return;
+        if(!removing&&!settings.googleReady)return;
+        if(removing&&!settings.configured)return;
+        const request={from:settings.from,revision:settings.revision};
+        saving=fields.disabled=keep.disabled=remove.disabled=true;
+        problem.textContent="";
+        try {
+            let result;
+            if(removing) {
+                status.textContent="Disconnecting the account sender.";
+                result=await call("disconnectSiteMail",null,{...request,confirm:true});
+            } else {
+                status.textContent="Finish signing in to Google in the new window.";
+                close.textContent="Cancel";
+                authorization=new AbortController();
+                const start=()=>call("siteGoogleStart",null,request);
+                const response=await authorize_mailbox("google",start,authorization.signal);
+                if(!active())return;
+                authorization=null;
+                close.disabled=true;
+                status.textContent="Verifying the Google account and saving settings.";
+                result=await call("saveSiteMail",null,{...request,...response});
+            }
+            if(!active())return;
+            if(result.configured!==(!removing))throw Error("Reopen Account email to check the saved connection.");
+            show(result,removing?"Account sender disconnected.":"Google account saved.");
+            close.disabled=false;
+            close.focus();
+        } catch(e) {
+            if(!active())return;
+            status.textContent="";
+            fields.disabled=removing;
+            problem.textContent=e.message||"Reopen Account email to check the saved connection.";
+            problem.focus();
+        } finally {
+            authorization=null;
+            saving=keep.disabled=remove.disabled=close.disabled=false;
+            close.textContent="Close";
+        }
+    }
+    form.onsubmit=event=>{event.preventDefault();save(false);};
+    disconnect.onclick=()=>confirm(true);
+    keep.onclick=()=>confirm(false);
+    remove.onclick=()=>save(true);
+    close.onclick=dismiss;
+    dialog.onclose=clear;
+    dialog.oncancel=event=>{event.preventDefault();if(!saving||authorization)dismiss();};
+    window.addEventListener("pagehide",dismiss);
+    picker.append(copy);
+    dialog.showModal();
+    try {
+        const result=await call("siteMailSettings",null);
+        if(!active())return;
+        show(result,"");
+        get("#site-mail-title").focus();
+    } catch(e) {
+        if(!active())return;
+        status.textContent="";
+        problem.textContent=e.message||"Could not load account email settings.";
+    }
+}
+
 (function(){
     "use strict";
     const $=id=>document.getElementById(id);
@@ -525,12 +697,13 @@ async function open_team(org,user,call) {
         const fragment=new URLSearchParams(location.hash.slice(1)), query=new URLSearchParams(location.search);
         history.replaceState(null,"",location.pathname);
         const callback=fragment.has("state")?fragment:query, state=callback.get("state");
-        if(state?.startsWith("rsms-")) {
+        const service=state?.startsWith("rsms-")?"Microsoft":state?.startsWith("rsgo-")?"Google":"";
+        if(service) {
             if(window.opener) {
-                window.opener.postMessage({kind:"microsoft-mail",state,code:callback.get("code"),error:callback.get("error")},location.origin);
+                window.opener.postMessage({kind:service.toLowerCase()+"-mail",state,code:callback.get("code"),error:callback.get("error")},location.origin);
                 window.close();
             }
-            notice.textContent="Return to the original Receipt Studio tab to finish connecting Microsoft.";
+            notice.textContent="Return to the original Receipt Studio tab to finish connecting "+service+".";
             return;
         }
         if(fragment.has("error")||query.has("error"))
@@ -612,10 +785,13 @@ async function open_team(org,user,call) {
         let response;
         try {response=await request("/functions/v1/receiptstudio",{...body,path,org},current.access_token);}
         catch {
+            if(path==="googleStart"||path==="siteGoogleStart")throw Error("Could not start Google sign-in. Check your connection and try again.");
+            if(path==="siteMailSettings")throw Error("Could not load account email settings. Check your connection and try again.");
+            if(path==="saveSiteMail"||path==="disconnectSiteMail")throw Error("The connection was interrupted. Reopen Account email to check the saved sender.");
             if(path==="microsoftStart")throw Error("Could not start Microsoft sign-in. Check your connection and try again.");
             if(path==="people")throw Error("Could not load the team. Check your connection and refresh the list.");
             if(path==="grant"||path==="resend")throw Error("The connection was interrupted. Check the current access list and invitation status before trying again.");
-            if(path==="saveMail")throw Error("The connection was interrupted. Reopen outgoing email to check whether your changes were saved.");
+            if(path==="saveMail"||path==="disconnectMail")throw Error("The connection was interrupted. Reopen outgoing email to check whether your changes were saved.");
             if(path==="mailSettings")throw Error("Unable to load outgoing email settings. Check your connection and reopen outgoing email.");
             if(path.endsWith("Organization"))throw Error("The connection was interrupted. Check the organization list before trying again.");
             throw Error(interrupted);
@@ -668,6 +844,7 @@ async function open_team(org,user,call) {
         }
     }
     function clear_picker() {
+        $("site-mail")?.close();
         const team=$("team");
         if(team){team.close();team.remove();}
         const dialog=$("org-action");
@@ -727,9 +904,12 @@ async function open_team(org,user,call) {
         dialog.showModal();
         (field.disabled?cancel:field).focus();
     }
-    function show_admin(deleted) {
+    function show_admin(deleted,user) {
         actions.append(copy("create-button"));
         actions.querySelector("button").onclick=()=>manage("create");
+        actions.append(copy("site-mail-button"));
+        const email=actions.querySelector(".site-mail-open");
+        email.onclick=()=>{if(session&&!opening&&email.isConnected)open_site_mail(user,call);};
         if(!deleted.length)return;
         history_panel.append(copy("org-deleted"));
         history_panel.querySelector(".org-count").textContent=deleted.length;
@@ -780,7 +960,7 @@ async function open_team(org,user,call) {
         try {
             const user=await call("me");
             $("who").textContent=user.account+(user.admin?" · Administrator":"");
-            if(user.admin===true)show_admin(user.deletedOrganizations||[]);
+            if(user.admin===true)show_admin(user.deletedOrganizations||[],user);
             for(const org of user.organizations){
                 const card=copy("organization");
                 card.querySelector(".name").textContent=org.name;
