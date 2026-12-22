@@ -908,7 +908,7 @@ async function open_site_mail(user,call) {
         if(!create){name.textContent=org.name;name.hidden=false;}
         if(remove)submit.className="danger";
         $("org-help").textContent=create?
-            "Start with the registered name. Next, add the receipt details, logo and authorized signature.":
+            "Start with the registered name. Next, add the receipt details and authorized signature. A logo is optional.":
             remove?"Everyone will lose access. Issued receipts, settings and delivery history will remain saved. You can restore the organization here.":
             "This organization and its saved receipts will be available again. Review staff access before resuming work.";
         field.closest("label").hidden=field.disabled=!create&&!remove;

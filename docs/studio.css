@@ -201,10 +201,13 @@ progress{accent-color:var(--accent);width:100%}
 .image-frame img{display:block;max-width:100%;width:100%;height:92px;object-fit:contain}
 .image-actions .btn{padding:0 12px;font-size:.815rem;min-height:34px;gap:6px}
 .image-actions .i{width:15px;height:15px}
-.image-actions .link{font-size:.81rem;color:var(--violet);margin-left:auto}
+.image-actions .link{font-size:.81rem;color:var(--violet);min-height:34px}
+.image-actions .remove-image{margin-left:auto;background:white;border:1px solid var(--line);height:34px;color:#b32d42}
+.image-actions .remove-image:hover:not(:disabled){color:#a11c34;background:#fff1f2;border-color:#f2bdc6}
+.image-actions .remove-image .i{width:17px;height:17px}
 .dialog-body .image-note{font-size:.8rem}
 #email_subject{field-sizing:content;min-height:44px;max-height:9rem}
-@media(max-width:590px){.dialog-body .receipt-images{grid-template-columns:minmax(0,1fr)}.image-actions .btn{min-height:40px}}
+@media(max-width:590px){.dialog-body .receipt-images{grid-template-columns:minmax(0,1fr)}.image-actions button{min-height:40px}.image-actions .remove-image{width:40px}}
 @media(max-width:1090px){nav{gap:16px}.identity img{width:46px}nav button{gap:5px}}
 @media(max-width:680px){.workspace-bar{font-size:.8rem}.workspace-bar .actions span{display:none}.workspace-bar .link{font-size:.8rem}nav button .i{display:none}nav{gap:10px;justify-content:space-between}.workspace-bar+.titlebar{margin-top:17px}.mailbox .search{width:100%;flex-basis:100%}.mailbox .links select{font-size:.81rem;max-width:50%}}
 @media(max-width:490px){.identity img{width:37px}nav button{font-size:.79rem}nav{gap:4px}.count{display:none}footer span{max-width:57%}footer .link{white-space:normal}}

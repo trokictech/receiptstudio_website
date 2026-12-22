@@ -426,7 +426,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (hosted) Object.assign(required, {
             "Charity name": opts.company, "Charity address": opts.company_address,
             "Registration number": opts.registration, "Issue location": opts.location,
-            "Signer": opts.signer, "Signer’s role": opts.role, "Organization logo": opts.logo,
+            "Signer": opts.signer, "Signer’s role": opts.role,
             "Website": opts.website, "Contact email": opts.contact_email, "Phone": opts.phone,
             "Accent color": opts.accent, "Thank-you message": opts.thank_you
         });
@@ -441,7 +441,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         }
         if (hosted && !/^#[\da-f]{6}$/i.test(opts.accent))
             throw new Error("Choose a six-digit hex accent color beginning with #.");
-        if (hosted && !/^data:image\/png;base64,[A-Za-z\d+/]+=*$/.test(opts.logo))
+        if (hosted && opts.logo !== undefined && opts.logo !== "" && !/^data:image\/png;base64,[A-Za-z\d+/]+=*$/.test(opts.logo))
             throw new Error("Supply a PNG organization logo.");
         for (const [label, value, font] of [["Website", opts.website, "B"], ["Contact email", opts.contact_email, "R"],
             ["Phone", opts.phone, "R"]]) fit(single(value), 136, 9, font, label);
@@ -1077,7 +1077,7 @@ function mount_studio(session_data,cloud) {
         $("operator").textContent=account;
         document.title=opts.company+" · Receipt Studio";
     }
-    function image_field(id,label,exists) {
+    function image_field(id,label) {
         const file=id==="logo"?"logo-file":id;
         return `<section class="image-field" aria-labelledby="${id}-title">
             <div class="image-heading"><strong id="${id}-title">${label}</strong><span id="${id}-status" role="status"></span></div>
@@ -1087,28 +1087,32 @@ function mount_studio(session_data,cloud) {
             </div>
             <input type="file" id="${file}" aria-label="${label}" accept="image/png,image/jpeg" hidden>
             <div class="image-actions">
-                <button type="button" class="btn" id="choose-${id}">${svg("Upload")}${exists?"Replace":"Upload"} ${id}</button>
+                <button type="button" class="btn" id="choose-${id}">${svg("Upload")}<span></span></button>
                 <button type="button" class="link" id="undo-${id}" aria-label="Undo ${id} change" hidden>Undo</button>
+                <button type="button" class="icon-btn remove-image" id="remove-${id}" title="Remove ${id}" aria-label="Remove ${id}" hidden>${svg("Trash2")}</button>
             </div>
         </section>`;
     }
-    const uploads=new WeakMap();
+    const uploads=new WeakMap(), removals=new WeakSet();
     function preview_image(id) {
-        const signing=id==="signature", file=$(signing?id:"logo-file"), remove=signing?$("remove-signature"):null;
+        const signing=id==="signature", file=$(signing?id:"logo-file"), exists=signing?opts.has_signature:!!opts.logo;
+        const choose=$("choose-"+id), remove=$("remove-"+id);
         const image=$(id+"-preview"), empty=$(id+"-empty"), status=$(id+"-status"), undo=$("undo-"+id);
         let current=signing?"":opts.logo, pending="", problem="", loading=signing&&opts.has_signature;
         const connected=()=>dialog.open && image.isConnected;
         function draw() {
-            const removing=remove?.checked, url=removing?"":pending||current;
-            status.textContent=removing?"Removing":pending?"New image":loading?"Loading…":url?"Saved":problem?"Unavailable":"Not set";
+            const removing=removals.has(file), url=removing?"":pending||current;
+            const has_image=!removing && (exists||!!pending);
+            status.textContent=removing?"Pending removal":pending?"New image":loading?"Loading…":url?"Saved":problem?"Unavailable":"Not set";
             status.classList.toggle("changed",!!(pending||removing));
-            empty.textContent=removing?"Will be removed when you save":loading?"Loading preview…":problem||"No "+id+" uploaded";
+            empty.textContent=removing?"Save settings to remove this "+id+".":loading?"Loading…":problem||"No "+id+" uploaded";
             empty.hidden=!!url;
             image.hidden=!url;
             if(url)image.src=url;
             else image.removeAttribute("src");
-            undo.hidden=!pending;
-            if(remove)remove.disabled=!!pending;
+            choose.querySelector("span").textContent=(has_image?"Replace ":"Upload ")+id;
+            undo.hidden=!pending&&!removing;
+            remove.hidden=!has_image;
         }
         image.onerror=()=>{
             if(!connected()||image.hidden)return;
@@ -1116,9 +1120,21 @@ function mount_studio(session_data,cloud) {
             empty.hidden=false;
             empty.textContent="Could not display this "+id+".";
         };
-        $("choose-"+id).onclick=()=>file.click();
-        undo.onclick=()=>{file.value="";pending="";draw();$("choose-"+id).focus();};
-        if(remove)remove.onchange=draw;
+        choose.onclick=()=>file.click();
+        undo.onclick=()=>{
+            file.value="";
+            pending="";
+            removals.delete(file);
+            draw();
+            choose.focus();
+        };
+        remove.onclick=()=>{
+            file.value="";
+            pending="";
+            if(exists)removals.add(file);
+            draw();
+            (exists?undo:choose).focus();
+        };
         file.onchange=async()=>{
             const selected=file.files[0];
             if(!selected){pending="";draw();return;}
@@ -1127,7 +1143,7 @@ function mount_studio(session_data,cloud) {
                 const url=await uploads.get(selected);
                 if(!connected()||file.files[0]!==selected)return;
                 pending=url;
-                if(remove)remove.checked=false;
+                removals.delete(file);
                 $("error").textContent="";
             } catch(err) {
                 if(!connected()||file.files[0]!==selected)return;
@@ -1181,8 +1197,8 @@ function mount_studio(session_data,cloud) {
     let read_email;
     function settings(back=null) {
         settings_return=back;
-        const setup=cloud&&!opts.logo;
-        const status=setup?"Complete the organization details and upload a logo before saving. Final receipts also require an authorized signature.":
+        const setup=cloud&&!opts.registration;
+        const status=setup?"Complete the organization details before saving. Final receipts require an authorized signature.":
             opts.has_signature?"Signature configured":"Signature required for final receipts";
         const extra=admin?`
             <details open><summary>Organization and signing authority</summary><div class="stack">
@@ -1191,16 +1207,18 @@ function mount_studio(session_data,cloud) {
             <div class="grid">${field("registration","Registration number",opts.registration)}${field("location","Place of issue",opts.location)}
             ${field("signer","Authorized signer",opts.signer)}${field("role","Position on receipt",opts.role)}</div>
             <div class="grid receipt-images">
-                ${image_field("signature","Authorized signature",opts.has_signature)}
-                ${image_field("logo","Organization logo",!!opts.logo)}
+                ${image_field("signature","Authorized signature")}
+                ${image_field("logo","Organization logo")}
             </div>
-            ${opts.has_signature?checkbox("remove-signature","Remove the current signature"):""}
-            <p class="image-note">Use PNG or JPEG files up to 16 MB. The watermark appears only in this preview. Staff can issue receipts with the saved signature.</p>
+            <p class="image-note">Use PNG or JPEG files up to 16 MB. The logo is optional. Staff need a saved signature to issue final receipts.</p>
             </div></details>
             <details ${setup?"open":""}><summary>Contact details and receipt style</summary><div class="stack">
             <div class="grid">${field("website","Website",opts.website)}${field("contact_email","Contact email",opts.contact_email)}
             ${field("phone","Telephone",opts.phone)}${field("accent","Accent colour",opts.accent,"color")}</div>
-            ${field("thank_you","Thank-you line",opts.thank_you,"text",'maxlength="120"')}</div></details>
+            <label class="field">Thank-you line on the PDF receipt
+                <textarea rows="2" id="thank_you" maxlength="120">${h(opts.thank_you)}</textarea>
+                <small>Appears below the donations, beside “Total gifts” on the last page.</small>
+            </label></div></details>
             <details ${setup?"open":""}><summary>Email template</summary><div class="stack">
             <label class="field">Subject<textarea rows="2" id="email_subject"></textarea></label>
             <label class="field">Message<textarea rows="11" id="email_body"></textarea></label>
@@ -1212,9 +1230,9 @@ function mount_studio(session_data,cloud) {
         ${extra}`,save_buttons("save-settings","Save settings","Check"),"detail");
         if(admin){
             read_email=edit_email();
-            $("email_subject").oninput=e=>{
-                const subject=e.target;
-                if(/[\r\n]/.test(subject.value))subject.value=subject.value.replace(/[\r\n]+/g," ");
+            $("thank_you").oninput=$("email_subject").oninput=e=>{
+                const input=e.target;
+                if(/[\r\n]/.test(input.value))input.value=input.value.replace(/[\r\n]+/g," ");
             };
             preview_image("logo");
             preview_image("signature");
@@ -1238,22 +1256,22 @@ function mount_studio(session_data,cloud) {
         const issue_date=val("issue_date");
         if(!issue_date) throw Error("Select an issue date.");
         if(admin){
-            const patch={version:opts.version,remove_signature:!!$("remove-signature")?.checked};
+            const patch={version:opts.version};
             for(const key of ["company","company_address","registration","location","signer","role","website","contact_email","phone","accent","thank_you","email_subject","email_body"]) {
                 patch[key]=key==="email_subject"||key==="email_body"?read_email(key):val(key);
                 if(!patch[key])throw Error("Complete the field for "+key.replaceAll("_"," ")+".");
             }
             const sign=$("signature").files[0], logo=$("logo-file").files[0];
-            if(cloud&&!logo&&!opts.logo)throw Error("Upload an organization logo under Organization and signing authority.");
             if(patch.email_subject.length>180||patch.email_body.length>10000)throw Error("Shorten the email subject or message.");
-            if(sign&&patch.remove_signature)throw Error("Uncheck signature removal to save a replacement.");
             const token=modal_id;
             if(sign)patch.new_signature=await uploads.get(sign);
             if(logo)patch.new_logo=await uploads.get(logo);
             if(!dialog.open || token!==modal_id) return;
             if(sign!==$("signature").files[0]||logo!==$("logo-file").files[0])return;
             if((sign&&!patch.new_signature)||(logo&&!patch.new_logo))throw Error("Choose the replacement image again.");
-            if(sign||logo||patch.remove_signature||Object.keys(patch).some(k=>k!=="remove_signature"&&opts[k]!==patch[k])) {
+            if(!sign&&removals.has($("signature")))patch.remove_signature=true;
+            if(!logo&&removals.has($("logo-file")))patch.remove_logo=true;
+            if(Object.keys(patch).some(k=>opts[k]!==patch[k])) {
                 const saved=await api("profile",patch);
                 opts=saved;
                 show_brand();
@@ -1410,7 +1428,7 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
         return donors[d.id];
     }
     async function preview() {
-        if(cloud&&!opts.logo)throw Error("An administrator must finish the receipt settings before previewing PDFs.");
+        if(cloud&&!opts.registration)throw Error("An administrator must finish the receipt settings before previewing PDFs.");
         const d=edited(), token=modal_id;
         const bytes=await ns_trg._make_receipt_pdf(d,get_opts(false));
         if(token!==modal_id || !dialog.open || viewer.open) return;
@@ -1423,7 +1441,7 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
     viewer.addEventListener("close",()=>{viewer.replaceChildren();URL.revokeObjectURL(preview_url);preview_url=null;});
 
     function export_dialog(items) {
-        if(cloud&&!opts.logo){
+        if(cloud&&!opts.registration){
             if(admin)return settings();
             throw Error("An administrator must finish the receipt settings before exporting PDFs.");
         }
@@ -1600,6 +1618,6 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
     });
     show_brand();
     load(parse_csv(studio_assets.sample),"sample.csv",true);
-    if(cloud&&admin&&!opts.logo)settings();
+    if(cloud&&admin&&!opts.registration)settings();
 }
 if(globalThis.session_data)mount_studio(globalThis.session_data);
