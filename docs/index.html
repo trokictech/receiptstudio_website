@@ -31,6 +31,7 @@
 <template id="organization"><div class="org-card"><a href="#workspace"><span class="badge"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 16H8"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></svg></span><span class="name"></span><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a></div></template>
 <template id="create-button"><button type="button" class="primary"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>New organization</button></template>
 <template id="mail-button"><button type="button" class="org-mail"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg></button></template>
+<template id="team-button"><button type="button" class="org-team"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg></button></template>
 <template id="delete-button"><button type="button" class="org-delete"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></template>
 <template id="org-deleted">
   <details><summary><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>Deleted organizations <span class="org-count"></span></summary>
@@ -58,21 +59,32 @@
         <h2 id="outgoing-title">Outgoing email</h2>
         <p id="outgoing-org"></p>
       </div>
-      <div role="status">Loading email settings…</div>
+      <div role="status">Loading email settings.</div>
       <fieldset hidden disabled>
+        <label>Email provider
+          <select name="provider" required>
+            <option value="gmail">Gmail / Google Workspace</option>
+            <option value="yahoo">Yahoo Mail</option>
+            <option value="microsoft">Outlook, Hotmail, Microsoft 365</option>
+            <option value="aol">AOL</option>
+            <option value="fastmail">Fastmail</option>
+          </select>
+        </label>
         <label>Sender email
           <input name="from" type="email" maxlength="254" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="receipts@example.org" aria-describedby="outgoing-server" required>
         </label>
-        <small id="outgoing-server">Google SMTP uses this address to sign in to smtp.gmail.com on port 465 with TLS.</small>
-        <label>Google app password
+        <small id="outgoing-server"></small>
+        <label id="outgoing-credential"><span></span>
           <input type="password" name="password" autocomplete="off" maxlength="128" spellcheck="false" aria-describedby="outgoing-hint">
         </label>
-        <small id="outgoing-hint"></small>
+        <small id="outgoing-hint"><span></span> <a target="_blank" rel="noopener noreferrer"></a></small>
+        <label class="option" hidden><input name="connect" type="checkbox"><span></span></label>
+        <p id="outgoing-change" hidden>Saving this change removes the previous email connection.</p>
         <div class="outgoing-delivery">
           <label class="option"><input name="enabled" type="checkbox" aria-describedby="outgoing-policy">Enable receipt emails</label>
           <p id="outgoing-policy">Staff must review and confirm each delivery separately.</p>
         </div>
-        <p>Saving a new password or enabling delivery checks the Google sign-in. No email is sent during this check.</p>
+        <p>No email is sent during setup.</p>
       </fieldset>
       <div role="alert" tabindex="-1"></div>
       <div class="org-buttons">
@@ -80,6 +92,43 @@
         <button type="submit" class="primary" hidden disabled>Save settings</button>
       </div>
     </form>
+  </dialog>
+</template>
+
+<template id="team-template">
+  <dialog id="team" aria-labelledby="team-title" aria-describedby="team-organization">
+    <div class="team-heading">
+      <div><h2 id="team-title">People</h2><p id="team-organization"></p></div>
+      <button type="button" class="team-close" aria-label="Close people">&#10005;</button>
+    </div>
+    <div class="team-body">
+      <div role="status" id="team-status"></div>
+      <div role="alert" id="team-error"></div>
+      <div id="team-directory">
+        <form method="dialog" autocomplete="off" hidden>
+          <label>Email address<input type="email" name="email" placeholder="name@example.org" required maxlength="254" autocapitalize="none" spellcheck="false"></label>
+          <label class="team-role">Role<select name="role" aria-label="New member role"><option value="staff">Staff</option></select></label>
+          <button type="submit" class="primary">Add person</button>
+          <p>Review access before sending an invitation by email.</p>
+        </form>
+        <div class="team-toolbar">
+          <h3>Organization access <span class="org-count"></span></h3>
+          <button type="button" class="team-refresh">Refresh</button>
+        </div>
+        <ul aria-label="People with access or pending invitations"></ul>
+        <p id="team-empty" hidden>There are no team members or pending invitations yet.</p>
+      </div>
+      <div id="team-review" hidden>
+        <h3></h3>
+        <strong></strong>
+        <p class="team-intent"></p>
+        <p class="team-note"></p>
+        <div class="org-buttons">
+          <button type="button" class="team-back">Back</button>
+          <button type="button" class="team-confirm primary"></button>
+        </div>
+      </div>
+    </div>
   </dialog>
 </template>
 
@@ -137,6 +186,7 @@
 </template>
 <template id="account-actions">
   <div id="activation-result" role="status"></div>
+  <button type="button" id="forgot-password">Forgot password or lost your invitation?</button>
   <div class="auth-options"><span>New here?</span> <button type="button" id="auth-mode">Activate account</button></div>
 </template>
 <template id="application">

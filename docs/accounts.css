@@ -66,8 +66,9 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 .entry form>[role=alert]{overflow-wrap:anywhere}
 .entry form>button[disabled]{cursor:wait}
 .auth-options{display:flex;align-items:center;justify-content:center;gap:6px;border-top:1px solid var(--rule);padding-top:10px;font-size:.92rem;color:#626a80}
-#auth-mode{padding:6px 2px;min-height:38px;width:auto;border:none;color:var(--accent);background:transparent}
-#auth-mode:hover{text-decoration:underline}
+#auth-mode,#forgot-password{padding:6px 2px;min-height:38px;width:auto;border:none;color:var(--accent);background:transparent}
+#forgot-password{justify-self:center;margin-block:-6px;font-size:.88rem}
+#auth-mode:hover,#forgot-password:hover{text-decoration:underline}
 #activation-result:empty{display:none}
 #activation-result{background:#e6f7ef;color:#106449;padding:12px 14px;font-size:.92rem;border-radius:10px}
 #picker .lead,.org-card,#org-history li,.org-buttons{display:flex;align-items:center;justify-content:space-between;gap:14px}
@@ -82,9 +83,10 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 .org-card a:focus-visible{outline-offset:-3px}
 .org-card .name,#org-history .name{min-width:0;overflow-wrap:anywhere}
 .org-card a:hover{background:#faf9ff}
-.org-card .org-delete,.org-card .org-mail{padding:10px;color:#737b93;border-color:transparent}
-.org-card .org-delete{margin-right:8px}
-.org-card .org-mail:hover,.org-card .org-mail:focus-visible{background:#efebff;color:var(--accent)}
+.org-card .org-delete,.org-card .org-mail,.org-card .org-team{padding:10px;color:#686f87;border-color:transparent}
+.org-card button:last-child{margin-right:7px}
+.org-card :is(.org-mail,.org-team):is(:hover,:focus-visible){background:#efebff;color:var(--accent)}
+.org-card:has(.org-team) a>.i{display:none}
 .org-card .org-delete:hover,.org-card .org-delete:focus-visible{background:#fff0f1;color:#b12a42}
 #org-history{margin-top:24px}
 #org-history summary{font-size:.95rem;color:#626a80}
@@ -107,28 +109,93 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 @media(max-width:500px){
     #picker-actions,#picker-actions button{width:100%}
     .org-card a{padding:16px 8px 16px 12px;gap:9px}
-    .org-card:has(.org-mail) a>.i{display:none}
-    .org-card .org-delete{margin-right:4px}
+    .org-card button:last-child{margin-right:4px}
     #org-action .org-buttons{flex-direction:column-reverse}
     #org-action button{width:100%}
 }
+@media(max-width:410px){
+    .org-card:has(.org-team) .badge{display:none}
+    .org-card:has(.org-team) a{padding-left:16px}
+}
 
-#outgoing-mail{border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;width:min(480px,94%);max-height:92dvh;padding:clamp(18px,5vw,26px);color:inherit}
+#outgoing-mail{border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;width:min(490px,94%);max-height:92dvh;padding:clamp(18px,5vw,26px);color:inherit}
 #outgoing-mail::backdrop{background:#1917345e;backdrop-filter:blur(3px)}
 #outgoing-mail h2{margin:0;letter-spacing:-.035em;font-size:1.32rem}
 #outgoing-org{margin-top:2px;font-weight:500}
-#outgoing-mail form,#outgoing-mail fieldset{grid-template-columns:minmax(0,1fr);gap:15px}
-#outgoing-mail input{min-width:0}
-#outgoing-mail small{margin-top:-10px}
+#outgoing-mail form,#outgoing-mail fieldset{grid-template-columns:minmax(0,1fr);gap:14px}
+#outgoing-mail input,#outgoing-mail label{min-width:0}
+#outgoing-mail select{width:100%;min-width:0;padding:10px 8px;border-radius:9px;border:1px solid #dce0e9;min-height:43px;background:white;color:inherit;font-family:inherit;font-weight:400;font-size:1rem}
+#outgoing-mail small{margin-top:-9px}
 #outgoing-mail small,#outgoing-mail fieldset p{font-size:.86rem;line-height:1.45}
+#outgoing-mail a{display:inline;border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+#outgoing-mail #outgoing-change{color:#83500d;background:#fff5df;padding:9px 13px;border-radius:9px}
 #outgoing-mail .outgoing-delivery{background:#f5f3ff;border-radius:11px;padding:13px 15px}
 #outgoing-mail .option{font-weight:600;gap:9px;min-height:24px}
 #outgoing-mail .outgoing-delivery p{margin:5px 0 0 26px}
 #outgoing-mail [role=status]{color:#515673;font-size:.91rem}
 #outgoing-mail [role=alert]{overflow-wrap:anywhere}
 #outgoing-mail .org-buttons{justify-content:flex-end;gap:9px;flex-wrap:wrap}
-@media(max-width:500px){
+@media(max-width:340px){
     #outgoing-mail .org-buttons{flex-direction:column-reverse}
     #outgoing-mail .org-buttons button{width:100%}
+    #outgoing-mail select{font-size:.875rem}
+}
+@media(max-width:500px){
     #outgoing-mail input::placeholder{font-size:.85rem}
+    #outgoing-mail form,#outgoing-mail fieldset{gap:12px}
+    #outgoing-mail small{margin-top:-6px}
+}
+
+#team{width:min(660px,95%);max-height:92dvh;color:inherit;border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;padding:0;overflow:hidden}
+#team[open]{display:flex;flex-direction:column}
+#team::backdrop{background:#1917345e;backdrop-filter:blur(3px)}
+#team .team-heading,#team .team-toolbar,#team li,#team .team-controls,#team .team-meta{display:flex;gap:10px;align-items:center;justify-content:space-between}
+#team .team-heading{padding:18px 24px;border-bottom:1px solid var(--rule)}
+#team .team-heading>div,#team .team-info{min-width:0}
+#team h2{margin:0;font-size:1.35rem;letter-spacing:-.04em}
+#team h3{margin:0;font-size:1rem;letter-spacing:-.02em}
+#team .team-close{border-color:transparent;color:#606880}
+#team .team-close:hover{background:#f5f3ff;color:var(--accent)}
+#team .team-body{padding:22px 24px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+#team-status:not(:empty),#team-error:not(:empty){margin-bottom:15px;font-size:.92rem}
+#team-status:not(:empty){padding:12px 14px;color:#4d399b;background:#f3f1ff;border-radius:10px}
+#team-status.warning:not(:empty){color:#8b4800;background:#fff3da}
+#team form{padding:16px;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;background:#f6f6fc;border-radius:12px;gap:10px}
+#team form:has(.team-role[hidden]){grid-template-columns:minmax(0,1fr) auto}
+#team form p{grid-column:1/-1;font-size:.85rem;line-height:1.4}
+#team label,#team input,#team select{min-width:0}
+#team select{padding:8px;border-radius:9px;font:inherit;font-weight:500;background:white;color:inherit;border:1px solid #dce0e9;min-height:43px;cursor:pointer}
+#team .team-toolbar{margin-top:14px}
+#team .team-toolbar .org-count{margin-left:5px;background:#efebff;color:#5538bf;border-radius:14px;font-size:.8rem;padding:2px 9px}
+#team ul{list-style:none;padding:0;margin:0}
+#team li{border-top:1px solid var(--rule);padding:14px 0;flex-wrap:wrap}
+#team li:last-child{padding-bottom:0}
+#team .team-controls{justify-content:flex-end;gap:4px;flex-wrap:wrap}
+#team .team-controls select{font-size:.9rem;min-height:38px}
+#team .team-info{flex:1 1 200px;overflow-wrap:anywhere;font-weight:600;font-size:.94rem}
+#team .team-meta{justify-content:flex-start;flex-wrap:wrap;gap:7px;font-weight:500;color:#626a80;font-size:.84rem;margin-top:3px}
+#team .team-pending{font-size:.77rem;background:#fff3da;color:#89500d;border-radius:10px;padding:2px 7px}
+#team .team-refresh,#team .team-controls button{padding:7px 9px;color:var(--accent);border-color:transparent;font-size:.87rem}
+#team .team-refresh:hover,#team .team-controls button:hover{background:#f3f1ff}
+#team .team-controls .team-remove{color:#af2941}
+#team .team-controls .team-remove:hover{background:#fff0f1}
+#team-review{display:grid;gap:13px}
+#team-review h3{font-size:1.14rem}
+#team-review strong{padding:10px 14px;border-radius:10px;background:#f6f6fc}
+#team-review .team-intent{color:#252a42}
+#team-review .team-note:empty{display:none}
+#team-review .org-buttons{justify-content:flex-end;margin-top:5px}
+#team-review .danger{background:#b12a42;border-color:#a3293e;color:white}
+#team-review .danger:hover{background:#952138}
+@media(max-width:580px){
+    #team .team-heading,#team .team-body{padding:16px}
+    #team form,#team form:has(.team-role[hidden]){grid-template-columns:minmax(0,1fr) auto;padding:13px}
+    #team form label:first-child{grid-column:1/-1}
+    #team form:has(.team-role[hidden]) button{grid-column:1/-1}
+    #team .team-controls{justify-content:flex-start}
+    #team .team-info{flex:1 1 100%}
+    #team li{gap:6px}
+    #team .team-controls button{padding-inline:6px}
+    #team-review .org-buttons{gap:7px;flex-wrap:wrap}
+    #team-review .org-buttons button{padding-inline:10px}
 }
