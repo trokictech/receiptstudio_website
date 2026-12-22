@@ -1,0 +1,11 @@
+.env*
+*.env
+*.sqlite*
+*.pdf
+*.csv
+*.zip
+*.pem
+*.key
+private/
+node_modules/
+.wrangler/
