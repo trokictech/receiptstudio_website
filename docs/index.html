@@ -8,11 +8,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src https://fxrhwesiggmdlfirtgjn.supabase.co; frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'">
 <title>Receipt Studio</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="accounts.css" id="account-style">
+<link rel="stylesheet" href="accounts.css?v=test-pdf-1" id="account-style">
 <link rel="stylesheet" href="studio.css" id="studio-style" media="not all">
 <script defer src="config.js"></script>
 <script defer src="studio.js"></script>
-<script defer src="client.js"></script>
+<script defer src="client.js?v=test-pdf-1"></script>
 </head>
 <body>
 <div id="accounts">
@@ -67,13 +67,17 @@
         <div id="outgoing-current" hidden>
           <div><strong></strong><p></p></div>
           <button type="button" id="outgoing-disconnect">Disconnect</button>
+          <div id="outgoing-test-row" hidden>
+            <button type="button" id="outgoing-test">Send test PDF to myself</button>
+            <small hidden>Save or undo your changes before sending a test.</small>
+          </div>
         </div>
         <label>Sender email
           <input name="from" type="email" maxlength="254" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="receipts@example.org" required>
         </label>
         <div class="outgoing-delivery">
           <label class="option"><input name="enabled" type="checkbox" aria-describedby="outgoing-policy">Enable receipt emails</label>
-          <p id="outgoing-policy">Setup sends no email. Staff confirm each delivery.</p>
+          <p id="outgoing-policy">Staff confirm each donor email. You can test a saved sender while delivery is off.</p>
         </div>
         <p class="mail-disclosure">Google verifies the sender address and lets Receipt Studio send confirmed receipts. The app cannot read your inbox. <a href="/privacy/#google" target="_blank" rel="noopener noreferrer">Google data and privacy</a></p>
         <div class="outgoing-services">
@@ -124,8 +128,20 @@
           <button type="button" id="outgoing-remove">Disconnect sender</button>
         </div>
       </div>
+      <div id="outgoing-test-review" hidden>
+        <h3>Send one test email?</h3>
+        <dl>
+          <dt>From</dt><dd id="outgoing-test-from"></dd>
+          <dt>To</dt><dd id="outgoing-test-to"></dd>
+        </dl>
+        <p>Only you will receive the sample PDF. It contains fictional data and stays out of the receipt register. Donor email settings stay unchanged.</p>
+      </div>
       <div role="status">Loading email settings.</div>
       <div role="alert" tabindex="-1"></div>
+      <div class="org-buttons" id="outgoing-test-actions" hidden>
+        <button type="button" id="outgoing-test-back">Back</button>
+        <button type="button" id="outgoing-test-send" class="primary">Send test PDF</button>
+      </div>
       <div class="org-buttons" id="outgoing-actions">
         <button id="outgoing-cancel" type="button">Cancel</button>
         <button type="submit" class="primary" hidden disabled>Save settings</button>

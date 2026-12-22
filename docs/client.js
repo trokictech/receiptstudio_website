@@ -51,10 +51,10 @@ function authorize_mailbox(key,start,signal) {
     });
 }
 
-async function open_outgoing(org,call,choose) {
+async function open_outgoing(org,user,call,choose) {
     "use strict";
     const picker=document.getElementById("picker");
-    if(picker.hidden||picker.querySelector("dialog[open]"))return;
+    if(!(user.admin===true||org.admin===true)||picker.hidden||picker.querySelector("dialog[open]"))return;
     const providers={
         gmail:{name:"Google",host:"smtp.gmail.com",help:"https://support.google.com/accounts/answer/185833",
             guide:"Turn on 2-Step Verification and create an app password in your Google Account."},
@@ -79,7 +79,10 @@ async function open_outgoing(org,call,choose) {
     const current=form.querySelector("#outgoing-current"), actions=form.querySelector("#outgoing-actions");
     const confirm=form.querySelector("#outgoing-confirm"), disconnect=form.querySelector("#outgoing-disconnect");
     const keep=form.querySelector("#outgoing-keep"), remove=form.querySelector("#outgoing-remove");
-    const active=()=>dialog.isConnected&&dialog.open;
+    const test_row=form.querySelector("#outgoing-test-row"), test=form.querySelector("#outgoing-test");
+    const review=form.querySelector("#outgoing-test-review"), test_actions=form.querySelector("#outgoing-test-actions");
+    const back=form.querySelector("#outgoing-test-back"), send=form.querySelector("#outgoing-test-send");
+    const active=()=>dialog.isConnected&&dialog.open&&!picker.hidden;
     let pending=false, authorization=null;
     form.querySelector("#outgoing-org").textContent=org.name;
     function clear() {
@@ -119,6 +122,8 @@ async function open_outgoing(org,call,choose) {
     const matches=key=>configured&&key===original&&sender.toLowerCase()===from.value.trim().toLowerCase();
     const ready=key=>settings[key+"Ready"]===true;
     const account={version:org.version,revision:settings.revision};
+    const can_test=()=>!test_row.hidden&&matches(manual.open?provider.value:original)&&
+        !password.value&&enabled.checked===settings.enabled;
     from.value=sender;
     if(existing.host)provider.value=original;
     enabled.checked=settings.enabled===true;
@@ -129,6 +134,9 @@ async function open_outgoing(org,call,choose) {
         current.querySelector("strong").textContent=existing.name+(existing.host?" SMTP":"")+" connected. Delivery "+(settings.enabled?"on.":"off.");
         current.querySelector("p").textContent=sender;
         confirm.querySelector("strong").textContent=sender;
+        test_row.hidden=!(user.account&&sender&&settings.revision>0);
+        review.querySelector("#outgoing-test-from").textContent=sender;
+        review.querySelector("#outgoing-test-to").textContent=user.account;
     }
     const pending_setup=[];
     for(const button of services) {
@@ -167,6 +175,8 @@ async function open_outgoing(org,call,choose) {
         submit.hidden=submit.disabled=!can_save;
         submit.textContent=manual.open&&password.value?"Verify and save":"Save settings";
         enabled.disabled=!manual.open&&pending_setup.length===2&&!configured;
+        test.disabled=!can_test();
+        test_row.querySelector("small").hidden=!test.disabled;
     }
     from.oninput=provider.onchange=()=>{
         /* A password entered for one address or provider cannot follow an edit. */
@@ -176,25 +186,58 @@ async function open_outgoing(org,call,choose) {
     enabled.onchange=password.oninput=manual.ontoggle=update;
     update();
 
-    function confirmation(show) {
+    function confirmation(panel,focus) {
         if(pending||!active())return;
         password.value=error.textContent="";
-        confirm.hidden=!show;
-        fields.hidden=fields.disabled=actions.hidden=show;
+        confirm.hidden=panel!==confirm;
+        review.hidden=test_actions.hidden=panel!==review;
+        fields.hidden=fields.disabled=actions.hidden=!!panel;
         update();
-        (show?keep:disconnect).focus();
+        focus.focus();
     }
-    disconnect.onclick=()=>confirmation(true);
-    keep.onclick=()=>confirmation(false);
+    disconnect.onclick=()=>confirmation(confirm,keep);
+    keep.onclick=()=>confirmation(null,disconnect);
     remove.onclick=()=>save(original,false,true);
+    test.onclick=()=>{if(can_test())confirmation(review,back);};
+    back.onclick=()=>confirmation(null,test);
+    send.onclick=async()=>{
+        if(pending||!active()||review.hidden||send.disabled||!can_test())return;
+        pending=send.disabled=back.disabled=true;
+        status.textContent="Sending one sample PDF.";
+        status.hidden=false;
+        const uncertain="Delivery is uncertain. Check your inbox and the sender's Sent folder before trying again.";
+        try {
+            /* The server derives the recipient and creates the sample. This
+               request contains no donor data, address or message content. */
+            const result=await call("testMail",org.id,{...account,confirm:true});
+            if(!active())return;
+            if(result.rotated===true)org.version++;
+            if(result.status==="accepted")status.textContent="Your email provider accepted the test email. Check your inbox or spam folder.";
+            else {
+                status.hidden=true;
+                error.textContent=result.status==="failed"&&result.message?result.message:uncertain;
+            }
+        } catch(e) {
+            if(!active())return;
+            status.hidden=true;
+            error.textContent=e.message||uncertain;
+        }
+        if(!active())return;
+        pending=back.disabled=false;
+        send.hidden=true;
+        review.querySelector("h3").textContent="Test email";
+        back.textContent="Done";
+        back.onclick=close;
+        back.focus();
+    };
 
     form.onsubmit=event=>{
         event.preventDefault();
-        if(!confirm.hidden||pending)return;
+        if(fields.hidden||pending)return;
         if(manual.open||matches(original))save(manual.open?provider.value:original);
     };
     async function save(key,connect=false,removing=false) {
-        if(pending||!active()||removing===confirm.hidden)return;
+        if(pending||!active()||!review.hidden||removing===confirm.hidden)return;
         if(connect&&!ready(key))return;
         update();
         if(!removing&&!from.reportValidity())return;
@@ -792,6 +835,7 @@ async function open_site_mail(user,call) {
             if(path==="people")throw Error("Could not load the team. Check your connection and refresh the list.");
             if(path==="grant"||path==="resend")throw Error("The connection was interrupted. Check the current access list and invitation status before trying again.");
             if(path==="saveMail"||path==="disconnectMail")throw Error("The connection was interrupted. Reopen outgoing email to check whether your changes were saved.");
+            if(path==="testMail")throw Error("Delivery is uncertain. Check your inbox and the sender's Sent folder before trying again.");
             if(path==="mailSettings")throw Error("Unable to load outgoing email settings. Check your connection and reopen outgoing email.");
             if(path.endsWith("Organization"))throw Error("The connection was interrupted. Check the organization list before trying again.");
             throw Error(interrupted);
@@ -973,7 +1017,7 @@ async function open_site_mail(user,call) {
                     const mail=copy("mail-button"), outgoing=mail.querySelector("button");
                     outgoing.title="Outgoing email for "+org.name;
                     outgoing.setAttribute("aria-label",outgoing.title);
-                    outgoing.onclick=()=>{if(session&&!opening&&outgoing.isConnected)open_outgoing(org,call,choose);};
+                    outgoing.onclick=()=>{if(session&&!opening&&outgoing.isConnected)open_outgoing(org,user,call,choose);};
                     card.querySelector(".org-card").append(people,mail);
                 }
                 if(user.admin===true){
