@@ -14,6 +14,13 @@
     }
     if(top!==self)return disconnected("Open Receipt Studio directly in a new tab.");
     if(!window.isSecureContext)return disconnected("Open Receipt Studio over HTTPS to sign in.");
+    if(config?.origin && location.origin!==config.origin) {
+        disconnected("Use the verified Receipt Studio address to sign in.");
+        const link=document.createElement("a");
+        link.href=link.textContent="https://receiptstudio.trokic.tech/";
+        $("opening").querySelector("p").after(link);
+        return;
+    }
     if(!config || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config.url) || !config.key)
         return disconnected("This website is waiting for its connection to Supabase. Sign-in will be available after setup.");
 
