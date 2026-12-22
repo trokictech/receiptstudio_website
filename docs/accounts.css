@@ -57,6 +57,10 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 @media(max-width:500px){.top{min-height:66px}.identity{font-size:1.1rem}.brand{width:36px;height:36px}section{padding:16px 15px 3px}.entry .art{max-height:100px}summary{gap:7px}summary .i{display:none}}
 
 [hidden]{display:none!important}
+.studio-info{display:flex;justify-content:center;flex-wrap:wrap;gap:10px 21px;padding:0 16px 24px;font-size:.88rem}
+.studio-info a,#accounts dialog .mail-disclosure a{display:inline;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font-weight:500;color:#544586;letter-spacing:0;text-decoration:underline;text-underline-offset:3px}
+.studio-info a:hover,#accounts dialog .mail-disclosure a:hover{color:#3519a2}
+#accounts dialog .mail-disclosure{color:#515875;font-size:.86rem;line-height:1.45;margin:0}
 #sign-out{width:auto}
 #picker .lead h1:focus{outline:none}
 .choices .name{overflow-wrap:anywhere}

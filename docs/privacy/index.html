@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Privacy policy · Receipt Studio</title>
+<meta name="description" content="How Receipt Studio handles donor records, Google account information, email permissions and deletion requests.">
+<link rel="canonical" href="https://receiptstudio.trokic.tech/privacy/">
+<link rel="stylesheet" href="/information.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="name" href="/about/"><span class="mark"><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 16H8"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></svg></span>Receipt Studio</a>
+  <a class="signin" href="/">Sign in <svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></a>
+</div></header>
+<main class="document"><p class="eyebrow">Receipt Studio</p>
+<h1>Privacy policy</h1>
+<p class="date">Effective December 22, 2026</p>
+<p>Trokic Tech LLC operates Receipt Studio for organizations that issue donation receipts. This policy explains what we process when you use the service or receive a receipt. Each organization chooses its staff, its donor records and who receives its receipts.</p>
+<h2>Accounts and organization access</h2>
+<p>We use your email address, authentication and session information, invitation status and organization roles to sign you in and control access. Supabase Auth handles passwords and account verification. We store organization details, receipt and email templates, logos, authorized signatures and sender settings.</p>
+<p>Authorized staff can view issued receipts and delivery history for their organizations. Organization administrators can also manage staff, templates and senders. Site owners can administer all organizations and access their records.</p>
+<h2>Donation records and delivery</h2>
+<p>The browser processes the imported QuickBooks file and prepares drafts locally. When you issue a receipt, Receipt Studio sends selected data to the server and stores the signed PDF, the receipt number, donor name and email, amount, tax year, issue date, issuer, email content and delivery history. The PDF can include postal addresses, donation dates, purposes, transaction numbers and individual amounts.</p>
+<p>When staff confirm delivery, the selected email provider receives the sender, recipient, message and attached PDF for delivery. A separate site mailbox sends invitations, address confirmations and password resets automatically.</p>
+<h2 id="google">Google account data and Gmail</h2>
+<p>When an administrator connects Google, Receipt Studio requests account identity and email permissions to match the verified Google address to the intended mailbox. It requests the Gmail send permission to send the messages described above. It does not request permission to read, search, modify or delete inbox messages.</p>
+<p>The Google authorization code returns through our website and is exchanged by our server for tokens. We use short-lived access tokens to verify the sender and send messages. We store the sender address and an encrypted refresh token so the connection can continue between sessions. We never ask for your Google account password.</p>
+<p>We use Google data only to provide and support the email features you authorize. We do not sell it, use it for advertising or use it to train AI models. Our use and transfer of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
+<h2>Service providers and storage</h2>
+<p>GitHub Pages serves the website. Supabase handles sign-in, database storage and server processing. Google and other connected email providers handle messages sent through their services. These providers may process technical information such as IP addresses, browser details and request logs. Our database is hosted in Canada. Server functions, email and hosting providers may process information in other countries.</p>
+<p>The app uses HTTPS for connections to the website and its server. Supabase Vault encrypts saved mailbox refresh tokens and SMTP app passwords. We share information with the service providers involved in operating the app, authorized users and intended recipients, and as required by law.</p>
+<h2>Disconnecting a sender and keeping records</h2>
+<p>In <strong>Outgoing email</strong>, an organization administrator can choose <strong>Disconnect</strong>. The site owner can disconnect the account sender under <strong>Account email</strong>. Disconnecting removes the saved credential from Receipt Studio and stops new sends through that connection. You can also <a href="https://myaccount.google.com/connections">revoke access in your Google Account</a>.</p>
+<p>Receipt Studio retains the sender address, issued receipts and delivery history for the organization’s records. Removing a user’s access or deleting an organization from the active list does not erase those records. Organization deletion is reversible. There is no automatic deletion schedule for these records. Downloaded copies and messages in sent and recipient mailboxes remain under their holders’ control.</p>
+<h2>Access, corrections and deletion</h2>
+<p>For a donor record or receipt, contact the issuing organization. For account or Google data requests, including access, correction or deletion, contact Trokic Tech LLC at <a href="mailto:receiptstudio@trokic.tech">receiptstudio@trokic.tech</a>. Identify the organization and account involved. Please omit passwords, authorization codes and full donor files. We may need to verify your identity and coordinate with the organization. Recordkeeping obligations may limit what can be erased.</p>
+</main>
+<footer><div class="wrap"><span>© 2026 Trokic Tech LLC</span><nav aria-label="About Receipt Studio"><a href="https://receiptstudio.trokic.tech/about/">About Receipt Studio</a>
+<a href="https://receiptstudio.trokic.tech/privacy/" aria-current="page">Privacy policy</a>
+<a href="https://receiptstudio.trokic.tech/terms/">Terms of service</a></nav></div></footer>
+</body>
+</html>
