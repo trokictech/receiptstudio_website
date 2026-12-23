@@ -1450,7 +1450,20 @@ function mount_studio(session_data,cloud) {
         modal(book?"Import donor addresses":"Import donations",
             `<p>${lead}</p>${file_area(book?"Choose address list":"Choose donation CSV")}
             <div class="spread links">${button(book?"book-csv":"sample-csv",book?"Download address template":"Download sample CSV","Download","link")}<span class="subtle">${svg("LockKeyhole")} Local processing</span></div>
-            ${book?"":`<details><summary>Expected columns</summary><p>Include Date, Num, Name and Amount. Memo, Name E-Mail, Alt. Description and Address are optional. Dates can start with the year, day or month. Use four-digit years and ${opts.currency} amounts. Importing does not convert currencies.</p></details>`}
+            ${book?"":`<details class="csv-guide"><summary>Expected columns</summary>
+                <div class="csv-columns">
+                    <div><strong>Required</strong>
+                        <ul><li>Date</li><li>Num</li><li>Name</li><li>Amount</li></ul>
+                    </div>
+                    <div><strong>Optional</strong>
+                        <ul><li>Memo</li><li>Name E-Mail</li><li>Alt. Description</li><li>Address</li></ul>
+                    </div>
+                </div>
+                <ul class="csv-format">
+                    <li><strong>Dates</strong> can start with the day, month or year. Use a four-digit year.</li>
+                    <li><strong>Amounts</strong> must be in ${opts.currency}. Receipt Studio doesn’t convert currencies.</li>
+                </ul>
+            </details>`}
             ${book?"":`<div class="import-scope" id="import-scope">${import_scope()}</div>`}`,
             save_buttons("apply-import",book?"Apply addresses":"Import data","FileSpreadsheet"));
         dialog.querySelector('[data-action="apply-import"]').disabled=true;

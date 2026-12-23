@@ -60,6 +60,12 @@ h1{font-size:clamp(1.65rem,2.2vw,2.05rem);letter-spacing:-.05em;line-height:1.2;
 .archive-intro .archive-icon .i{width:24px;height:24px}
 .archive-intro .btn{margin-left:auto;flex-shrink:0;flex-direction:row-reverse}
 .import-scope{display:grid;gap:12px}
+.csv-columns{display:grid;grid-template-columns:1fr 1.15fr;gap:10px}
+.csv-guide strong{color:var(--ink);font-weight:600}
+.csv-guide ul{margin:4px 0 0;padding-inline-start:1.2em}
+.csv-guide li::marker{color:var(--accent)}
+.csv-guide .csv-format{margin-top:12px}
+.csv-format li+li{margin-top:6px}
 .import-scope .warning p,.import-scope .warning label{color:inherit;overflow-wrap:anywhere}
 .import-scope .warning label{margin-top:10px;font-weight:600;align-items:flex-start}
 .import-scope .warning input{flex-shrink:0;margin-top:3px}
