@@ -986,14 +986,15 @@ async function open_site_mail(user,call) {
         const dialog=$("org-action"), editor=dialog.querySelector("form"), field=editor.elements.company;
         const error=dialog.querySelector('[role="alert"]'), submit=dialog.querySelector('[type="submit"]');
         const cancel=dialog.querySelector('[type="button"]'), name=dialog.querySelector(".org-name");
-        const remove=action==="delete", create=action==="create";
-        const label=create?"Create organization":remove?"Delete organization":"Restore organization";
-        $("org-title").textContent=label;
+        const purge=action==="purge", remove=action==="delete"||purge, create=action==="create";
+        const label=create?"Create organization":purge?"Delete permanently":remove?"Delete organization":"Restore organization";
+        $("org-title").textContent=purge?"Permanently delete organization?":label;
         submit.textContent=label;
         if(!create){name.textContent=org.name;name.hidden=false;}
         if(remove)submit.className="danger";
         $("org-help").textContent=create?
             "Start with the registered name. Next, add the receipt details and authorized signature. A logo is optional.":
+            purge?"This permanently removes the organization, its settings, email connection, team access and all drafts. You can’t undo this. Organizations with issued receipts are protected.":
             remove?"Everyone will lose access. Issued receipts, settings and delivery history will remain saved. You can restore the organization here.":
             "This organization and its saved receipts will be available again. Review staff access before resuming work.";
         field.closest("label").hidden=field.disabled=!create&&!remove;
@@ -1018,12 +1019,14 @@ async function open_site_mail(user,call) {
                 if(!dialog.isConnected)return;
                 close();
                 if(create)await choose("Organization created.",result.id);
+                else if(purge)await choose(org.name+" was permanently deleted.");
                 else await choose(org.name+(remove?" was deleted. You can restore it below.":" was restored."));
             }catch(e){
                 if(!dialog.isConnected)return;
                 pending=false;
                 submit.disabled=cancel.disabled=false;
                 field.disabled=!create&&!remove;
+                if(purge){field.value="";field.oninput();field.focus();}
                 submit.textContent=label;
                 error.textContent=e.message;
                 cancel.textContent="Refresh list";
@@ -1044,10 +1047,12 @@ async function open_site_mail(user,call) {
         history_panel.querySelector(".org-count").textContent=deleted.length;
         const list=history_panel.querySelector("ul");
         for(const org of deleted) {
-            const row=copy("restore-row"), button=row.querySelector("button");
+            const row=copy("restore-row"), restore=row.querySelector(".org-restore"), purge=row.querySelector(".org-purge");
             row.querySelector(".name").textContent=org.name;
-            button.setAttribute("aria-label","Restore "+org.name);
-            button.onclick=()=>manage("restore",org);
+            restore.setAttribute("aria-label","Restore "+org.name);
+            restore.onclick=()=>manage("restore",org);
+            purge.setAttribute("aria-label","Delete permanently — "+org.name);
+            purge.onclick=()=>manage("purge",org);
             list.append(row);
         }
     }

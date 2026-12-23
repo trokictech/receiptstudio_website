@@ -63,7 +63,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #accounts dialog .mail-disclosure{color:#515875;font-size:.86rem;line-height:1.45;margin:0}
 #sign-out{width:auto}
 #picker .lead h1:focus{outline:none}
-.choices{grid-template-columns:repeat(auto-fit,minmax(min(100%,375px),1fr))}
+.choices{grid-template-columns:minmax(0,1fr)}
 .choices .name{overflow-wrap:anywhere}
 .choices[aria-busy=true]{opacity:.7;cursor:progress}
 .choices[aria-busy=true] a{pointer-events:none}
@@ -106,9 +106,13 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #org-history summary:after{margin-left:4px}
 #org-history .org-count{background:#e9e9f7;padding:2px 9px;border-radius:20px;font-size:.8rem}
 #org-history ul{list-style:none;padding:0}
-#org-history li{padding:14px 0;border-bottom:1px solid var(--rule);font-size:.96rem;font-weight:550}
+#org-history li{padding:14px 0;border-bottom:1px solid var(--rule);font-size:.96rem;font-weight:550;flex-wrap:wrap}
+#org-history .name{flex:1 1 175px}
+#org-history .org-buttons{gap:8px;flex-wrap:wrap}
 #org-history button{color:var(--accent)}
 #org-history button:hover{border-color:#b29ffd}
+#org-history .org-purge{color:#b12a42}
+#org-history .org-purge:is(:hover,:focus-visible){background:#fff0f1;border-color:#d98090}
 #org-action{border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;width:min(466px,94%);max-height:92dvh;padding:clamp(18px,5vw,26px);color:inherit}
 #org-action::backdrop{background:#1917345e;backdrop-filter:blur(3px)}
 #org-action h2{margin:0;letter-spacing:-.035em;font-size:1.32rem}
@@ -121,6 +125,8 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #org-action button:disabled{cursor:default}
 @media(max-width:500px){
     #picker-actions,#picker-actions button{width:100%}
+    #org-history .org-buttons{width:100%}
+    #org-history button{flex:auto;padding-inline:8px}
     .org-card a{padding:16px 8px 16px 12px;gap:9px}
     .org-card button:last-child{margin-right:4px}
     #org-action .org-buttons{flex-direction:column-reverse}
