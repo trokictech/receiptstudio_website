@@ -75,6 +75,10 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #auth-mode:hover,#forgot-password:hover{text-decoration:underline}
 #activation-result:empty{display:none}
 #activation-result{background:#e6f7ef;color:#106449;padding:12px 14px;font-size:.92rem;border-radius:10px}
+.verified-identity{display:grid;gap:4px;min-width:0;padding:12px 14px;border-radius:10px;background:#f4f2ff}
+.verified-identity span{display:flex;align-items:center;gap:6px;color:#5133ad;font-weight:600;font-size:.83rem}
+.verified-identity .i{width:16px;height:16px}
+#verified-email{font-size:1rem;font-weight:600;overflow-wrap:anywhere}
 #picker .lead,.org-card,#org-history li,.org-buttons{display:flex;align-items:center;justify-content:space-between;gap:14px}
 #picker .lead{flex-wrap:wrap}
 #picker .lead>div{min-width:0}
@@ -202,7 +206,19 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #team-status.warning:not(:empty){color:#8b4800;background:#fff3da}
 #team form{padding:16px;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;background:#f6f6fc;border-radius:12px;gap:10px}
 #team form:has(.team-role[hidden]){grid-template-columns:minmax(0,1fr) auto}
-#team form p{grid-column:1/-1;font-size:.85rem;line-height:1.4}
+#team .team-access{grid-column:1/-1;min-width:0;padding-top:3px}
+#team .team-access p{font-size:.86rem;line-height:1.5;color:#505872}
+#team-permissions{border:0;margin-top:5px}
+#team-permissions summary{padding:5px 3px 3px 0;gap:10px;width:fit-content;color:#5435bc;font-size:.86rem}
+#team-permissions summary:after{border-color:currentColor;width:6px;height:6px}
+#team-permissions table{width:100%;margin:10px 0;border-spacing:0;border:1px solid var(--rule);border-radius:9px;overflow:hidden;background:white;font-size:.84rem;line-height:1.4}
+#team-permissions :is(th,td){padding:8px 10px}
+#team-permissions th:first-child{text-align:left}
+#team-permissions thead{background:#efedfc;color:#443773}
+#team-permissions tbody th{font-weight:400}
+#team-permissions tbody :is(th,td){border-top:1px solid #ececf4}
+#team-permissions td{text-align:center;color:#106449;font-weight:600}
+#team-permissions tbody tr:nth-child(n+4) td:first-of-type{color:#626a80;font-weight:500}
 #team label,#team input,#team select{min-width:0}
 #team select{padding:8px;border-radius:9px;font:inherit;font-weight:500;background:white;color:inherit;border:1px solid #dce0e9;min-height:43px;cursor:pointer}
 #team .team-toolbar{margin-top:14px}
@@ -231,6 +247,8 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
     #team .team-heading,#team .team-body{padding:16px}
     #team form,#team form:has(.team-role[hidden]){grid-template-columns:minmax(0,1fr) auto;padding:13px}
     #team form label:first-child{grid-column:1/-1}
+    #team-permissions :is(th,td){padding:7px 5px;font-size:.79rem}
+    #team-permissions th:not(:first-child){white-space:nowrap}
     #team form:has(.team-role[hidden]) button{grid-column:1/-1}
     #team .team-controls{justify-content:flex-start}
     #team .team-info{flex:1 1 100%}

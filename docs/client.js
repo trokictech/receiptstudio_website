@@ -318,6 +318,13 @@ async function open_team(org,user,call) {
     const own=normalize(user.account);
     const active=()=>dialog.isConnected&&dialog.open&&!picker.hidden;
     const label=value=>value==="admin"?"Admin":"Staff";
+    const privileges={
+        staff:"Staff can view donor records, edit donations and issue, reissue or email receipts using the saved signature. They can’t manage people or organization settings.",
+        admin:"Admins can do everything Staff can, plus invite or remove staff and manage templates, numbering, branding, signatures and outgoing email. Only the site owner can change Admin access."
+    };
+    function describe_role(){
+        get("#team-role-summary").textContent=privileges[owner?role.value:"staff"];
+    }
     const manageable=member=>member.email!==own&&(owner||member.role==="staff");
     let people=new Map(), loading=false, saving=false, change=null;
 
@@ -371,6 +378,7 @@ async function open_team(org,user,call) {
             if(owner) {
                 const select=role.cloneNode(true);
                 select.removeAttribute("name");
+                select.removeAttribute("aria-describedby");
                 select.value=member.role;
                 select.setAttribute("aria-label","Role for "+member.email);
                 select.onchange=()=>{
@@ -392,6 +400,7 @@ async function open_team(org,user,call) {
         change=null;
         people.clear();
         list.replaceChildren();
+        describe_role();
         form.hidden=review.hidden=get("#team-empty").hidden=true;
         directory.hidden=false;
         refresh.disabled=true;
@@ -441,9 +450,6 @@ async function open_team(org,user,call) {
         review.hidden=false;
         review.querySelector("h3").textContent=title;
         review.querySelector("strong").textContent=address;
-        const privileges=next==="admin"?
-            "Admins can issue and email receipts, edit the receipt template, configure outgoing email and manage staff for this organization.":
-            "Staff can view donor records, issue receipts and email donors for this organization.";
         let intent,note,button;
         if(revoke){
             intent=member.pending?"Cancel this pending invitation to "+org.name+"?":"Remove this person's "+label(member.role)+" access to "+org.name+"?";
@@ -451,15 +457,15 @@ async function open_team(org,user,call) {
             button=title;
         } else if(resend){
             intent="Send another "+label(member.role)+" invitation for "+org.name+" to this email address?";
-            note="Receipt Studio will send an activation email.";
+            note=privileges[member.role]+" Receipt Studio will send an activation email.";
             button="Resend invitation";
         } else if(member){
             intent="Change this person's role at "+org.name+" from "+label(member.role)+" to "+label(next)+"?";
-            note=privileges+(member.pending?" The invitation stays pending. Use Resend to email another invitation.":"");
+            note=privileges[next]+(member.pending?" The invitation stays pending. Use Resend to email another invitation.":"");
             button="Change role";
         } else {
             intent="Give this person "+label(next)+" access to "+org.name+"?";
-            note=privileges+" New users will receive an invitation by email. Existing accounts receive access immediately.";
+            note=privileges[next]+" New users will receive an invitation by email. Existing accounts receive access immediately.";
             button="Add and invite";
         }
         get(".team-intent").textContent=intent;
@@ -499,10 +505,12 @@ async function open_team(org,user,call) {
         if(active())close.focus({preventScroll:true});
     }
     get("#team-organization").textContent=org.name;
-    if(owner)role.add(new Option("Admin","admin"));
-    else {
+    if(owner){
+        role.add(new Option("Admin","admin"));
+        role.onchange=describe_role;
+    }else {
         get(".team-role").hidden=role.disabled=true;
-        form.querySelector("p").textContent="Invite staff by email. Only the owner can manage organization admins.";
+        form.querySelector('[type="submit"]').textContent="Add staff";
     }
     form.onsubmit=event=>{
         event.preventDefault();
@@ -671,10 +679,13 @@ async function open_site_mail(user,call) {
     $("opening").replaceWith(copy("login"));
     const entry=accounts.querySelector(".entry"), form=entry.querySelector("form"), submit=form.querySelector("button");
     const login_problem=form.querySelector('[role="alert"]');
+    const email_input=form.elements.email, email_label=email_input.closest("label");
+    const identity=copy("verified-identity").firstElementChild;
+    const verified_email=identity.querySelector("#verified-email");
     submit.before(copy("activation"));
     form.append(copy("account-actions"));
     const mode=$("auth-mode"),notice=$("activation-result"),forgot=$("forgot-password");
-    let activating=false,recovering=false,inviteToken="",linkVersion=0;
+    let activating=false,recovering=false,inviteToken="",linkVersion=0,linked_account=null;
     function show_form(activate,recover=false) {
         activating=activate;
         recovering=recover;
@@ -698,7 +709,12 @@ async function open_site_mail(user,call) {
         ++linkVersion;
         const token=inviteToken;
         inviteToken="";
-        form.elements.email.readOnly=false;
+        if(linked_account){
+            email_input.value=linked_account.email;
+            identity.replaceWith(email_label);
+            verified_email.textContent=identity.querySelector("input").value="";
+            linked_account=null;
+        }
         if(token)request("/auth/v1/logout?scope=local",{},token,10000).catch(()=>{});
     }
     mode.onclick=()=>{clear_invite();show_form(!activating&&!recovering);form.elements.email.focus();};
@@ -709,19 +725,29 @@ async function open_site_mail(user,call) {
         body:password?JSON.stringify({password}):undefined,signal:AbortSignal.timeout(20000)
     });
     const unavailable="This link is invalid or expired. Request a new password link below, or ask your administrator to resend your invitation.";
+    async function link_account(token,recovery){
+        const response=await authUser(token);
+        if(response.status>=500||response.status===429)throw Error("Verification unavailable.");
+        const user=response.ok?await response.json():null;
+        if(!user?.id||!user.email_confirmed_at||!user.email||user.is_anonymous||(!recovery&&!user.invited_at))return null;
+        return {id:user.id,email:user.email,recovery};
+    }
     async function invited(token,recovery) {
         const version=++linkVersion;
         forgot.disabled=mode.disabled=submit.disabled=true;
         notice.textContent=recovery?"Checking your password link…":"Checking your invitation…";
         try {
-            const response=await authUser(token);
-            const user=response.ok?await response.json():null;
+            const user=await link_account(token,recovery);
             if(version!==linkVersion)return;
-            if(!user?.email_confirmed_at||!user.email||user.is_anonymous||(!recovery&&!user.invited_at))throw Error();
+            if(!user)throw Error();
             show_form(true);
             inviteToken=token;
-            form.elements.email.value=user.email;
-            form.elements.email.readOnly=true;
+            /* A password manager can autofill a read-only login field.
+               Keep the verified address separate from all editable inputs. */
+            linked_account=user;
+            email_input.value="";
+            verified_email.textContent=identity.querySelector("input").value=user.email;
+            email_label.replaceWith(identity);
             form.querySelector("h1").textContent=recovery?"Choose a new password":"Set your password";
             form.querySelector("p").textContent=recovery?
                 "Save a new password for this email address, then sign in.":
@@ -1040,7 +1066,7 @@ async function open_site_mail(user,call) {
         event.preventDefault();
         if(submit.disabled||session)return;
         login_problem.textContent=notice.textContent="";
-        const email=form.elements.email.value.trim(), password=form.elements.password.value;
+        const email=linked_account?.email??email_input.value.trim(), password=form.elements.password.value;
         if(activating && (password.length<15||password.length>128||!password.trim())){
             login_problem.textContent="Use a password of 15 to 128 characters.";
             return;
@@ -1062,6 +1088,16 @@ async function open_site_mail(user,call) {
             }
             if(activating&&inviteToken) {
                 const version=linkVersion;
+                const verified=await link_account(inviteToken,linked_account.recovery);
+                if(version!==linkVersion)return;
+                if(!verified||verified.id!==linked_account.id||verified.email!==email||
+                   !verified_email.isConnected||verified_email.textContent!==email){
+                    clear_invite();
+                    show_form(false,true);
+                    email_input.value="";
+                    login_problem.textContent="We couldn’t verify this account. Request a new link for the address you want to use.";
+                    return;
+                }
                 const response=await authUser(inviteToken,password);
                 if(version!==linkVersion)return;
                 if(!response.ok) {
@@ -1074,7 +1110,7 @@ async function open_site_mail(user,call) {
                 }
                 clear_invite();
                 show_form(false);
-                notice.textContent="Password saved. Sign in to access your organization.";
+                notice.textContent="Password saved. Sign in as "+email+" to access your organization.";
                 form.elements.password.focus();
                 return;
             }

@@ -8,11 +8,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src https://fxrhwesiggmdlfirtgjn.supabase.co; frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'">
 <title>Receipt Studio</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="accounts.css?v=test-pdf-1" id="account-style">
+<link rel="stylesheet" href="accounts.css?v=people-invites-1" id="account-style">
 <link rel="stylesheet" href="studio.css?v=receipt-register-1" id="studio-style" media="not all">
 <script defer src="config.js"></script>
 <script defer src="studio.js?v=receipt-register-1"></script>
-<script defer src="client.js?v=receipt-register-1"></script>
+<script defer src="client.js?v=people-invites-1"></script>
 </head>
 <body>
 <div id="accounts">
@@ -162,9 +162,26 @@
       <div id="team-directory">
         <form method="dialog" autocomplete="off" hidden>
           <label>Email address<input type="email" name="email" placeholder="name@example.org" required maxlength="254" autocapitalize="none" spellcheck="false"></label>
-          <label class="team-role">Role<select name="role" aria-label="New member role"><option value="staff">Staff</option></select></label>
+          <label class="team-role">Role<select name="role" aria-label="New member role" aria-describedby="team-role-summary"><option value="staff">Staff</option></select></label>
           <button type="submit" class="primary">Add person</button>
-          <p>Review access before sending an invitation by email.</p>
+          <div class="team-access">
+            <p id="team-role-summary" aria-live="polite" aria-atomic="true"></p>
+            <details id="team-permissions">
+              <summary>Compare roles</summary>
+              <table aria-label="Permissions in this organization">
+                <thead><tr><th scope="col">In this organization</th><th scope="col">Staff</th><th scope="col">Admin</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">View donor records and receipt history</th><td>Yes</td><td>Yes</td></tr>
+                  <tr><th scope="row">Import and edit donations</th><td>Yes</td><td>Yes</td></tr>
+                  <tr><th scope="row">Issue, reissue, download and email receipts</th><td>Yes</td><td>Yes</td></tr>
+                  <tr><th scope="row">Edit templates, numbering format, logo and signature</th><td>No</td><td>Yes</td></tr>
+                  <tr><th scope="row">Configure outgoing email</th><td>No</td><td>Yes</td></tr>
+                  <tr><th scope="row">Invite staff and revoke staff access</th><td>No</td><td>Yes</td></tr>
+                </tbody>
+              </table>
+              <p>Only the site owner can manage Admin access, create or remove organizations, and configure account email.</p>
+            </details>
+          </div>
         </form>
         <div class="team-toolbar">
           <h3>Organization access <span class="org-count"></span></h3>
@@ -285,6 +302,13 @@
       <label>Password<input type="password" required name="password"  maxlength="128" autocomplete="current-password"></label>
       <button class="primary" type="submit">Sign in</button><div role="alert"></div>
       </form></main></template>
+<template id="verified-identity">
+  <div class="verified-identity">
+    <span><svg aria-hidden="true" class="i" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg> Verified email address</span>
+    <bdi id="verified-email" dir="ltr"></bdi>
+    <input type="hidden" name="username" autocomplete="username">
+  </div>
+</template>
 <template id="activation">
   <small id="password-hint" hidden>Use 15 to 128 characters.</small>
   <label id="confirm-label" hidden>Confirm password<input name="confirm" type="password" required disabled autocomplete="new-password" minlength="15" maxlength="128"></label>
