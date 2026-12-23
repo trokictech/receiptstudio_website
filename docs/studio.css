@@ -151,6 +151,19 @@ details[open] summary{margin-bottom:14px}
 .panel{background:#f7f7fc;border-radius:10px;padding:16px;overflow-wrap:anywhere}
 .panel .metric{font-size:1.6rem;margin-top:6px}
 .detail{width:min(720px,95%)}
+.donor-editor{width:min(810px,95vw)}
+.rx-field{position:relative;min-width:0}
+.rx-field .link{position:absolute;right:0;top:0;font-size:.79rem}
+#edit-total{font-size:1.1rem;font-variant-numeric:tabular-nums}
+.number-sample,.replace-head{padding:12px 14px;border-radius:10px;background:var(--soft);font-size:.86rem}
+.number-sample b{color:var(--violet);overflow-wrap:anywhere}
+.number-sample .invalid{color:#ac2943}
+.replace-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;background:#f2f1ff;color:#4b437b;overflow-wrap:anywhere}
+#nav [data-action=delivery]{gap:0}
+#nav [data-action=delivery] .i{margin-right:6px}
+.nav-extra{white-space:pre}
+@media(max-width:1140px){.nav-extra{display:none}}
+@media(max-width:580px){.donor-editor .dialog-foot .btn{flex:1;padding-inline:7px;font-size:.79rem;white-space:nowrap}.donor-editor .dialog-foot .i{display:none}.donor-editor .dialog-foot{gap:5px;padding-inline:10px}.rx-field .link{font-size:.76rem}}
 .detail table{font-size:.84rem}
 .detail td,.detail th{padding:10px;height:auto}
 .detail .scroll{max-height:245px;border:1px solid var(--line);border-radius:8px}
@@ -180,7 +193,32 @@ progress{accent-color:var(--accent);width:100%}
 .workspace-bar a:hover{text-decoration:underline}
 .workspace-bar+.titlebar{margin-top:21px}
 .identity img{max-height:44px;object-fit:contain;width:64px}
-.mailbox{width:min(940px,95vw)}
+.mailbox{width:min(1010px,96vw)}
+.record-actions{display:flex;gap:3px;align-items:center}
+.record-actions .link{margin-left:6px}
+.record-address{white-space:pre-line;overflow-wrap:anywhere}
+.replace-review .panel{display:grid;gap:5px;line-height:1.45;min-width:0}
+.replace-review .panel:last-child{background:#f0edff;color:#4b3993}
+.replace-review strong{font-size:1.07rem}
+.mailbox td:nth-child(3) .link{white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:240px}
+.mailbox .links select{max-width:35%}
+@media(max-width:760px){
+ .mailbox .links select{flex:1;min-width:0;max-width:100%}
+ .mailbox .links .search{flex:1 0 100%}
+ .mailbox table,.mailbox tbody{display:block;width:100%}
+ .mailbox thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+ .mailbox tbody tr{display:grid;grid-template-columns:25px minmax(0,1fr) auto;align-items:start;gap:6px;padding:12px 10px;border-bottom:1px solid var(--line)}
+ .mailbox tbody tr td{display:block;border:0;padding:0;width:auto;min-width:0;white-space:normal}
+ .mailbox tbody tr td:first-child{grid-column:1;grid-row:1/3;width:auto}
+ .mailbox tbody tr td:nth-child(2){grid-column:2/4;width:100%;max-width:none}
+ .mailbox tbody tr td:nth-child(3){grid-column:2/4;line-height:1.5}
+ .mailbox tbody tr td:nth-child(4){grid-column:1/3;align-self:center}
+ .mailbox tbody tr td:nth-child(5){grid-column:3}
+ .mailbox .dialog-foot{gap:6px}
+ .mailbox .dialog-foot .btn{padding:0 7px;font-size:.77rem}
+ .mailbox .dialog-foot .i{display:none}
+}
+@media(max-width:400px){.mailbox .dialog-foot{padding-inline:7px}.mailbox .dialog-foot .btn{font-size:.73rem;padding:0 5px}}
 .mailbox .scroll{max-height:45dvh}
 .mailbox .links{gap:9px}
 .mailbox .search{flex:1;min-width:185px}
@@ -217,4 +255,48 @@ progress{accent-color:var(--accent);width:100%}
  .stat:not(:first-child) .i{display:none}
  .table-donors .status .sort::before{content:"";background:var(--muted);width:6px;height:6px;border-radius:50%}
  .stat:first-child .metric{font-size:clamp(1.22rem,6vw,1.7rem)}
+}
+
+.tx-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0;container-type:inline-size}
+.tx-tools,.tx-removed{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tx-tools strong{font-size:.9rem;letter-spacing:-.015em}
+.tx-editor .link{min-height:30px;gap:5px;font-size:.84rem}
+.tx-editor .link .i{width:16px;height:16px}
+.tx-sheet{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:clamp(230px,38dvh,415px)}
+.tx-columns,.tx-row{display:grid;grid-template-columns:143px minmax(0,.85fr) minmax(0,1.3fr) 113px 36px;gap:8px;align-items:start;padding:9px 10px}
+.tx-columns{position:sticky;top:0;z-index:1;background:var(--soft);color:#596176;font-size:.8rem;font-weight:550;border-bottom:1px solid var(--line)}
+.tx-columns span{padding-inline:4px}
+.tx-row{scroll-margin-top:42px}
+.tx-row+.tx-row{border-top:1px solid #e9ebf1}
+.tx-row label{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.tx-row label span{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;white-space:nowrap}
+.tx-editor .tx-row input,.tx-editor .tx-row textarea{width:100%;min-width:0;min-height:36px;padding:7px 8px;font-size:.84rem;line-height:20px;border-radius:7px;font-variant-numeric:tabular-nums;scroll-margin-block:48px 10px}
+.tx-row textarea{resize:vertical;field-sizing:content;max-height:9em}
+.tx-amount input{text-align:right;font-weight:550}
+.tx-editor .tx-row [aria-invalid=true]:not(:focus){border-color:#db8c98;background:#fff9f9}
+.tx-editor .tx-delete{color:#b32d42;scroll-margin-block:48px 10px}
+.tx-editor .tx-delete:hover:not(:disabled){color:#a11c34;background:#fff1f2}
+.tx-editor .tx-delete .i{width:17px;height:17px}
+.tx-empty,.tx-removed{padding:10px 12px;font-size:.83rem;background:var(--soft);color:var(--muted);line-height:1.5}
+.tx-removed{padding-block:5px;border-radius:8px}
+.tx-removed span{overflow-wrap:anywhere}
+.tx-duplicates{display:grid;gap:10px}
+@container (max-width:595px){
+ .tx-editor .tx-sheet{max-height:none;overflow:visible}
+ .tx-columns{display:none}
+ .tx-row{grid-template-columns:minmax(138px,1.2fr) minmax(0,1fr) 40px;grid-template-areas:"date reference reference" "purpose amount delete";align-items:start;gap:12px 8px;padding:13px 10px}
+ .tx-row+.tx-row{border-color:var(--line)}
+ .tx-row label span{position:static;clip-path:none;width:auto;height:auto;overflow:visible;font-size:.78rem;font-weight:550;color:#596176;line-height:16px}
+ .tx-editor .tx-row input,.tx-editor .tx-row textarea{min-height:40px;font-size:.9rem;padding-block:9px}
+ .tx-date{grid-area:date}
+ .tx-number{grid-area:reference}
+ .tx-purpose{grid-area:purpose}
+ .tx-amount{grid-area:amount}
+ .tx-editor .tx-delete{grid-area:delete;width:40px;height:40px;margin-top:22px}
+ .tx-editor .link{min-height:38px}
+}
+@container (max-width:318px){
+ .tx-row{grid-template-columns:minmax(0,1fr) minmax(0,.5fr) 40px;grid-template-areas:"date date delete" "reference amount amount" "purpose purpose purpose"}
+ .tx-tools{gap:5px}
+ .tx-editor .link{font-size:.8rem}
 }

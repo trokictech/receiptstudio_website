@@ -884,7 +884,7 @@ async function open_site_mail(user,call) {
             zip.file("log_receipts.csv","\uFEFF"+rows.map(row=>row.map(cell).join(",")).join("\r\n")+"\r\n");
             return await zip.generateAsync({type:"blob",compression:"STORE"});
         } catch(error) {
-            throw Error(`${completed} of ${items.length} downloads confirmed. ${error.message} Open Delivery to check saved receipts and download originals before issuing any more.`);
+            throw Error(`${completed} of ${items.length} downloads confirmed. ${error.message} Open Issued to check saved receipts before issuing any more.`);
         }
     }
     function clear_picker() {
