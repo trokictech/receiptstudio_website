@@ -95,8 +95,10 @@ h1{font-size:clamp(1.65rem,2.2vw,2.05rem);letter-spacing:-.05em;line-height:1.2;
 .file .i{color:var(--good)}
 .good{color:var(--good);background:#e6f7ef}
 .warn{color:var(--warn);background:#fff3da}
-#period .i:last-child{width:15px;margin-left:3px}
-#period{color:#43485f}
+#receipt-dates{font-size:.9rem;font-weight:600;color:#555d73;white-space:nowrap}
+#receipt-dates:empty{display:none}
+.titlebar:has(#receipt-dates){flex-wrap:wrap;row-gap:9px}
+#receipt-year{font-variant-numeric:tabular-nums;cursor:pointer}
 .hero{position:relative;overflow:hidden;display:flex;align-items:center;min-height:176px;background:linear-gradient(108deg,#f0edff 0%,#f1eefe 42%,#ece7ff 76%,#e5dcff);border:1px solid #e1dafb;border-radius:17px;margin-bottom:26px}
 .art{position:absolute;width:min(34%,400px);height:auto;right:0;pointer-events:none}
 #stats{padding:32px 0;display:flex;width:72%;align-items:stretch;justify-content:space-evenly;position:relative;z-index:1}
@@ -120,7 +122,7 @@ h1{font-size:clamp(1.65rem,2.2vw,2.05rem);letter-spacing:-.05em;line-height:1.2;
 .search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px #6142d920}
 input[type=search]{outline:none;background:none;width:100%;min-width:0;height:39px;border:0;font-size:.9rem;color:var(--ink)}
 input::placeholder,textarea::placeholder{color:#777f93;opacity:1}
-select{appearance:none;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23585c73' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 12px center no-repeat;padding-right:36px}
+select{appearance:none;background:white url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20class%3D%22i%22%20viewBox%3D%220%200%20448%20512%22%20fill%3D%22%23585c73%22%20aria-hidden%3D%22true%22%20focusable%3D%22false%22%3E%3Cpath%20d%3D%22M207.5%20409c9.4%209.4%2024.6%209.4%2033.9%200l200-200c9.4-9.4%209.4-24.6%200-33.9s-24.6-9.4-33.9%200l-183%20183-183-183c-9.4-9.4-24.6-9.4-33.9%200s-9.4%2024.6%200%2033.9l200%20200z%22%2F%3E%3C%2Fsvg%3E") right 12px center / 13px 13px no-repeat;padding-right:36px}
 .select{position:relative;display:flex;align-items:center}
 .select select{padding-left:39px;font-weight:550;color:#40465e}
 .select>.i{position:absolute;left:13px;pointer-events:none;color:#62697d}

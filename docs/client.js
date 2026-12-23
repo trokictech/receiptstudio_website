@@ -937,7 +937,7 @@ async function open_site_mail(user,call) {
         const {items,delivery_from,...header}=payload;
         const batch=crypto.randomUUID(), many=items.length>1;
         const archived=[], zip=many&&!header.archive_only?new JSZip():null;
-        const rows=[["Name","Receipt Number","Receipt Filename","Email","Total "+ns_donations.normalize_currency(header.currency),"Tax Year"]];
+        const rows=[["Name","Receipt Number","Receipt Filename","Email","Total "+ns_donations.normalize_currency(header.currency),"Receipt Year"]];
         const names=new Set(),numbers=new Set();
         for(const item of items) {
             const key=item.rx_number.toUpperCase(), name=ns_donations.filename(item).toLowerCase();
@@ -962,7 +962,7 @@ async function open_site_mail(user,call) {
                 if(!many)return pdf;
                 const name=ns_donations.filename(donor);
                 zip.file(name,await pdf.arrayBuffer());
-                rows.push([donor.qb_name,donor.rx_number,name,donor.email,(donor.total/100).toFixed(2),header.fiscal_start.slice(0,4)]);
+                rows.push([donor.qb_name,donor.rx_number,name,donor.email,(donor.total/100).toFixed(2),header.fiscal_end.slice(0,4)]);
             }
             if(header.archive_only)return {rows:archived};
             const cell=s=>'"'+String(s).replace(/^\s*[=+@-]/,match=>"'"+match).replaceAll('"','""')+'"';
