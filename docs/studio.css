@@ -396,7 +396,13 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
 .tx-empty,.tx-removed{padding:10px 12px;font-size:.83rem;background:var(--soft);color:var(--muted);line-height:1.5}
 .tx-removed{padding-block:5px;border-radius:8px}
 .tx-removed span{overflow-wrap:anywhere}
+.tx-editor .tx-duplicates,.tx-reviewed{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 10px;padding:9px 13px}
+.tx-editor .tx-duplicates .i{margin:0}
+.tx-reviewed{color:#12634e;font-size:.85rem;background:#ecf8f3;border-radius:10px}
+.tx-editor .tx-duplicates .link,.tx-reviewed .link{color:inherit;white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
 @container (max-width:595px){
+ .tx-editor .tx-duplicates{grid-template-columns:auto minmax(0,1fr);row-gap:0}
+ .tx-duplicates .link{grid-column:2;justify-self:start}
  .tx-editor .tx-sheet{max-height:none;overflow:visible}
  .tx-columns{display:none}
  .tx-row{grid-template-columns:minmax(138px,1.2fr) minmax(0,1fr) 40px;grid-template-areas:"date reference reference" "purpose amount delete";align-items:start;gap:12px 8px;padding:13px 10px}
