@@ -582,7 +582,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             "Accent color": opts.accent, "Thank-you message": opts.thank_you
         });
         if (opts.official) Object.assign(required, {
-            "Donor address": donor.address, "Charity name": opts.company,
+            "Charity name": opts.company,
             "Registration number": opts.registration, "Charity address": opts.company_address,
             "Issue location": opts.location, "Signer": opts.signer, "Signer’s role": opts.role,
             "Authorized signature": opts.signature
@@ -1314,7 +1314,6 @@ function mount_studio(session_data,cloud) {
             d.address = addresses.get(d.qb_name) ?? d.address;
             d.duplicates = repeated(d);
             d.flags = [];
-            if (!d.address) d.flags.push("Missing address");
             if (d.duplicates.length && !reviewed.has(d.qb_name)) d.flags.push("Repeated lines");
             if (d.dx.some(dx=>dx.amount<=0)) d.flags.push("Non-positive amount");
             if (d.dx.some(dx=>!dx.tx_number)) d.flags.push("Missing transaction number");
@@ -1434,7 +1433,7 @@ function mount_studio(session_data,cloud) {
         render_table();
     }
     function matches(d) {
-        if(tab===2 && !d.flags.length) return false;
+        if(tab===2 && filter!=="address" && !d.flags.length) return false;
         switch(filter) {
             case "review": return d.flags.length>0;
             case "ready": return !d.flags.length;
@@ -1499,7 +1498,7 @@ function mount_studio(session_data,cloud) {
         const head = is_tx?header("date","Date")+header("tx_number","Transaction no.")+header("qb_name","Donor")+header("purpose","Purpose")+header("amount","Amount","num"):
             '<th class="check"><input type="checkbox" id="check-all" aria-label="Select all matching donors"></th>'+header("qb_name","Donor")+header("rx_number","Receipt no.","code")+header("count","Lines","lines")+header("total","Amount","num")+
             header("last_pdf_at","Last PDF","last-pdf")+header("last_email_at","Last email","last-email")+header("status",tab===2?"Issue":"Status","status");
-        const all_good = tab===2 && !donors.some(d=>d.flags.length) && !data.issues.length;
+        const all_good = tab===2 && filter==="all" && !donors.some(d=>d.flags.length) && !data.issues.length;
         $("table").innerHTML = size?`<table class="${is_tx?"table-lines":"table-donors"}"><thead><tr>${head}<th class="col-actions" aria-label="Open"></th></tr></thead><tbody>${visible.slice(start,end).map(row).join("")}</tbody></table>`:
             `<div class="empty">${svg(all_good?"CircleCheckBig":"Search")}<h3>${all_good?"Review complete":!donors.length?"No donations in this period":"No matching records"}</h3>${all_good?"All donor records have passed the data checks.":!donors.length?button("period","Change dates","","link"):button("clear","Clear search and filters","","link")}</div>`;
         if($("check-all")) {
@@ -1615,8 +1614,8 @@ function mount_studio(session_data,cloud) {
             if(p.report_total!==null&&p.report_total===sum(p.rows,"amount"))
                 details+="<p>Matches the QuickBooks total.</p>";
             const concerns=[];
-            if(p.rows.every(row=>!row.address))concerns.push("No mailing addresses. Add them under Review or edit each donor.");
-            if(p.rows.every(row=>!row.email))concerns.push("No donor emails. Add addresses before emailing receipts.");
+            if(p.rows.every(row=>!row.address))concerns.push("Donor mailing addresses are blank. You can add them in Review or leave the space blank on the PDFs.");
+            if(p.rows.every(row=>!row.email))concerns.push("Add donor email addresses if you want to email receipts.");
             const flagged=p.rows.filter(row=>row.amount<=0).length;
             if(flagged)concerns.push(count(flagged,"non-positive amount")+" to review.");
             if(concerns.length)details+="<p>"+h(concerns.join(" "))+"</p>";
@@ -2038,11 +2037,16 @@ function mount_studio(session_data,cloud) {
         return {qb_name:d.qb_name,email:d.email,rx_number:d.rx_number,address:d.address,total:d.total,
             reviewed:verified,dx:d.dx.map(({date,tx_number,amount,purpose})=>({date,tx_number,amount,purpose}))};
     }
+    function address_notice(items){
+        const missing=items.filter(d=>!d.address?.trim()).length;
+        if(!missing)return "";
+        const subject=missing===1?"1 PDF":missing.toLocaleString()+" PDFs";
+        return callout(subject+" will have a blank donor address. The CRA requires a donor address on official donation receipts, including emailed PDFs.","warning");
+    }
     function review_replacement(){
         const donor=edited(), {original,start,end}=draft;
         const settings=replacement_opts();
         if(!opts.has_signature)throw Error("Add an authorized signature in Receipt settings before reissuing.");
-        if(!donor.address)throw Error("Enter the donor’s mailing address.");
         if(!donor.reviewed&&repeated(donor).length)throw Error("Confirm repeated transactions before reissuing.");
         if(donor.dx.some(dx=>dx.date>settings.issue_date))throw Error("A transaction falls after the replacement issue date.");
         const delta=donor.total-original.total;
@@ -2052,9 +2056,9 @@ function mount_studio(session_data,cloud) {
                 <div class="panel"><span class="subtle">Original to cancel</span><strong>${h(original.rx_number)}</strong><span>${amount_label(original.total,original.currency)}</span></div>
                 <div class="panel"><span class="subtle">New receipt</span><strong>${h(donor.rx_number)}</strong><span>${amount_label(donor.total,original.currency)}</span></div>
             </div><div class="spread"><b>${count(donor.dx.length,"transaction")}</b><span>Change ${delta>0?"+":""}${amount_label(delta,original.currency)}</span></div>
-            <p class="record-address">${h(donor.address)}</p>
+            ${donor.address?`<p class="record-address">${h(donor.address)}</p>`:address_notice([donor])}
             ${callout("Both versions will stay in the register. The original will be marked cancelled. You can email the replacement separately from Issued.")}
-            ${checkbox("replacement-confirm","I verified the donations and donor details and authorize cancelling the original and issuing this replacement.")}`,
+            ${checkbox("replacement-confirm","I reviewed the donations and available donor details and authorize cancelling the original and issuing this replacement.")}`,
             button("edit-replacement","Back to edits")+button("issue-replacement","Issue replacement","Check","btn primary"),"detail");
     }
     async function issue_replacement(){
@@ -2282,7 +2286,7 @@ function mount_studio(session_data,cloud) {
         modal(d.qb_name,`${head}<div class="spread"><div><b id="edit-total" aria-live="polite"></b><p id="edit-count"></p></div><div id="edit-state"></div></div>
         <div class="grid"><div class="rx-field">${field("rx",replacing?"New receipt number":"Receipt number",d.rx_number,"text",'maxlength="32" spellcheck="false"')}
             ${button("next-number","Next available","","link")}</div>${field("contact","Donor email",d.email,"email")}</div>
-        ${area("address","Donor mailing address",d.address)}
+        ${area("address","Donor mailing address (optional)",d.address)}
         ${replacing?field("replacement-date","Replacement issue date",date,"date"):""}
         <div id="transactions"></div>
         <span class="subtle">${replacing?"The original remains active until you confirm and issue the replacement.":"Edits apply to this session. The QuickBooks file stays unchanged."}</span>`,
@@ -2291,7 +2295,7 @@ function mount_studio(session_data,cloud) {
         let current;
         function status(value){
             current=value;
-            const problem=current.problem || (!val("address")?"Missing address":"") ||
+            const problem=current.problem ||
                 (issued.has(serial(val("rx"))) && (replacing||!sample)?"Number already issued":"");
             $("edit-state").innerHTML=tag(!problem,problem||"Ready");
             $("edit-total").textContent=amount_label(current.total,currency);
@@ -2299,7 +2303,7 @@ function mount_studio(session_data,cloud) {
         }
         draft.editor=transaction_editor($("transactions"),{currency,dx:d.dx,fiscal_start:start,fiscal_end:end,
             reviewed:replacing?!!d.reviewed:reviewed.has(d.qb_name),on_change:status,svg});
-        $("address").oninput=$("rx").oninput=()=>status(current);
+        $("rx").oninput=()=>status(current);
     }
     function edited() {
         const {donor:d,original}=draft, rx=val("rx");
@@ -2373,7 +2377,8 @@ function mount_studio(session_data,cloud) {
           <label class="checkline"><input type="radio" name="mode" id="draft-mode" checked>Draft PDFs for review</label>
           <label class="checkline"><input type="radio" name="mode" id="final" ${block?"disabled":""}>Final receipts for cash gifts without an advantage</label>
           ${block?callout(block):""}
-          <div id="confirm" class="stack" hidden>${checkbox("valid","I verified the donor details, gift eligibility, signature and receipt numbers. I checked that these gifts haven’t already been receipted.")}
+          <div id="confirm" class="stack" hidden>${address_notice(items)}
+          ${checkbox("valid","I verified the available donor details, gift eligibility, signature and receipt numbers. I checked that these gifts haven’t already been receipted.")}
           <p>Issuing saves the PDFs and donor details in the register. No email is sent until you confirm it under Issued. The PDFs contain a signature image and have no document encryption or digital signature.</p></div>
           <div class="links">${treasurer?button("period","Receipt period","CalendarDays","link"):button("export-settings","Receipt settings","Settings","link")}${!sample && missing?button("review-tab","Review donors","ListChecks","link"):""}</div>
           <div hidden id="progress"><progress max="${items.length}" value="0"></progress><p id="progress-text" role="status"></p></div>`,
@@ -2448,7 +2453,7 @@ function mount_studio(session_data,cloud) {
         modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts before issuing the same gifts again.</p></div>
         <div><h3>Try sample data</h3><p>Turn Sample data on to practice with fictional donations. Turn it off to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Refreshing the page or signing out clears drafts.</p></div>
         <div><h3>Check the period and totals</h3><p>Use the calendar to choose inclusive dates and a starting number. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
-        <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update this session’s totals. Review lets you import addresses in bulk. Ready refers to donor data checks only.</p></div>
+        <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update this session’s totals. Use Review to import addresses in bulk. A blank donor address does not block issuance. Ready refers to app checks only.</p></div>
         <div><h3>Last PDF and last email</h3><p>Last PDF shows the most recent export or download. Draft dates stay in this tab. Previewing alone leaves the date unchanged. Last email shows when the outgoing server last accepted the receipt. Dates use your local time.</p>
         <p>Prior means another active receipt matched the donor name, tax year and currency. Check that receipt in Issued before issuing again.</p></div>
         <div><h3>Correct a receipt</h3><p>Open Issued and select a number to review its saved transactions. Choose Reissue to prepare a replacement with a fresh number. Confirming it cancels the original and keeps both records. Email is a separate step.</p></div>
