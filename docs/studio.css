@@ -63,7 +63,11 @@ h1{font-size:clamp(1.65rem,2.2vw,2.05rem);letter-spacing:-.05em;line-height:1.2;
 .import-scope .warning p,.import-scope .warning label{color:inherit;overflow-wrap:anywhere}
 .import-scope .warning label{margin-top:10px;font-weight:600;align-items:flex-start}
 .import-scope .warning input{flex-shrink:0;margin-top:3px}
+#file-result{display:grid;gap:12px}
 #file-result strong{overflow-wrap:anywhere}
+#file-result .panel p+p{margin-top:5px}
+#file-result .panel p:first-of-type{font-weight:600;color:var(--ink)}
+#currency,#date-order{min-width:0;width:100%;text-overflow:ellipsis}
 .titlebar .actions:has(#period[hidden]),.titlebar .title #source:empty{display:none}
 @media(max-width:790px){
  .hero.start-hero #stats{padding:30px 24px;width:100%}

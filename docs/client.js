@@ -936,7 +936,7 @@ async function open_site_mail(user,call) {
         const {items,...header}=payload;
         const batch=crypto.randomUUID(), many=items.length>1;
         const zip=many?new JSZip():null;
-        const rows=[["Name","Receipt Number","Receipt Filename","Email","Total CAD","Tax Year"]];
+        const rows=[["Name","Receipt Number","Receipt Filename","Email","Total "+ns_donations.normalize_currency(header.currency),"Tax Year"]];
         const names=new Set(),numbers=new Set();
         for(const item of items) {
             const key=item.rx_number.toUpperCase(), name=ns_donations.filename(item).toLowerCase();
