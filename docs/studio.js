@@ -578,6 +578,34 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 })();
 
 ;
+/* Each annual period has one saved start. A February year-end always
+   includes leap day. A February 29 start cannot recur every year. */
+function annual_days(year,month,end=false){
+    const last=new Date(Date.UTC(end?Number(year):2001,Number(month),0)).getUTCDate();
+    const days=Array.from({length:last},(_,i)=>String(i+1).padStart(2,"0"));
+    return last===29?days.filter(d=>d!=="28"):days;
+}
+
+function start_after_end(year,month,day){
+    if(!/^\d{4}$/.test(year)||!/^(?:0[1-9]|1[0-2])$/.test(month)||!annual_days(year,month,true).includes(day))
+        throw Error("Choose a valid receipt year-end.");
+    if(month==="12"&&day==="31")return "01-01";
+    const next=new Date(Date.UTC(Number(year),Number(month)-1,Number(day)+1));
+    return next.toISOString().slice(5,10);
+}
+
+function issued_years(records){
+    const years=new Set();
+    for(const row of records){
+        const year=String(row.tax_year);
+        if(!row.test_archived_at&&/^\d{4}$/.test(year))years.add(year);
+    }
+    return [...years].sort().reverse();
+}
+
+if(typeof module!=="undefined"&&module.exports)module.exports={annual_days,start_after_end,issued_years};
+
+;
 (function (root) {
     "use strict";
 
@@ -1811,6 +1839,7 @@ function mount_studio(session_data,cloud) {
     function index_activity(rows) {
         archived.clear(); by_donor.clear();
         for(const row of rows)add_activity(row);
+        if(!staff&&data&&!sample)render_years();
     }
     function donor_activity(d,tax) {
         const current=!sample&&archived.get(serial(d.rx_number));
@@ -2197,6 +2226,19 @@ function mount_studio(session_data,cloud) {
         $("search").value="";
         render();
     }
+    function render_years(){
+        const years=receipt_years(working_rows,opts.receipt_year_start);
+        const history=sample?[]:issued_years(archived.values()).filter(y=>!years.includes(y));
+        const select=$("receipt-year");
+        select.replaceChildren(...years.map(y=>new Option("Year "+y,y)));
+        if(history.length){
+            const group=document.createElement("optgroup");
+            group.label="Issued receipts";
+            for(const y of history)group.append(new Option("Year "+y,"issued-"+y));
+            select.append(group);
+        }
+        select.value=year();
+    }
     function render() {
         const empty=!data;
         root.querySelector(".hero").classList.toggle("start-hero",empty);
@@ -2215,8 +2257,7 @@ function mount_studio(session_data,cloud) {
         $("source").innerHTML = sample?`<span class="tag sample">${svg("FlaskConical")}Drafts only</span>`:
             `<button class="tag file" data-action="report" title="View import report">${svg("FileSpreadsheet")}<span>${h(source)}</span></button>`;
         $("title").textContent = labels[tab];
-        const years=receipt_years(working_rows,opts.receipt_year_start);
-        $("receipt-year").innerHTML=years.map(y=>`<option value="${y}" ${year()===y?"selected":""}>Year ${y}</option>`).join("");
+        render_years();
         $("receipt-dates").textContent=date_range(fiscal_start,fiscal_end);
         $("period").title="Receipt year "+year()+" · "+$("receipt-dates").textContent;
         $("stats").innerHTML = [
@@ -2489,7 +2530,22 @@ function mount_studio(session_data,cloud) {
     async function choose_year(value) {
         const select=$("receipt-year");
         select.value=year();
-        if(busy||!data||value===year()||!receipt_years(working_rows,opts.receipt_year_start).includes(value))return;
+        if(busy||!data||value===year())return;
+        if(!sample&&value.startsWith("issued-")){
+            const requested=value.slice(7);
+            if(!issued_years(archived.values()).includes(requested))return;
+            busy=true;
+            select.disabled=true;
+            try{
+                delivery_batch="";
+                await delivery(true,requested);
+            }finally{
+                select.disabled=false;
+                busy=false;
+            }
+            return;
+        }
+        if(!receipt_years(working_rows,opts.receipt_year_start).includes(value))return;
         const previous=numbered_snapshot();
         busy=true;
         select.disabled=true;
@@ -2510,29 +2566,44 @@ function mount_studio(session_data,cloud) {
     }
     const selected_start=()=>val("receipt-month")+"-"+val("receipt-day");
     function annual_settings(){
-        const month=$("receipt-month"),day=$("receipt-day");
-        const [mm,dd]=opts.receipt_year_start.split("-");
-        const pad=value=>String(value).padStart(2,"0");
+        const start_month=$("receipt-month"),start_day=$("receipt-day");
+        const end_month=$("receipt-end-month"),end_day=$("receipt-end-day");
         const months=new Intl.DateTimeFormat("en-US",{month:"long",timeZone:"UTC"});
-        for(let i=1;i<=12;i++)month.add(new Option(months.format(new Date(Date.UTC(2001,i-1,1))),pad(i)));
-        month.value=mm;
-        const update=()=>{
-            const start=selected_start();
+        for(const select of [start_month,end_month]){
+            for(let i=1;i<=12;i++)select.add(new Option(months.format(new Date(Date.UTC(2001,i-1,1))),String(i).padStart(2,"0")));
+        }
+        const set_day=(select,month,day)=>{
+            const end=select===end_day;
+            const choices=annual_days(year(),month,end);
+            const selected=choices.includes(day)?day:choices.at(-1);
+            select.replaceChildren(...choices.map(d=>{
+                const last=end&&month==="02"&&d===choices.at(-1);
+                return new Option(String(Number(d))+(last?" (last day)":""),d);
+            }));
+            select.value=selected;
+        };
+        const update=start=>{
             const range=receipt_period(year(),start);
+            start_month.value=start.slice(0,2);
+            set_day(start_day,start_month.value,start.slice(3));
+            end_month.value=range.fiscal_end.slice(5,7);
+            set_day(end_day,end_month.value,range.fiscal_end.slice(8));
             $("annual-range").textContent=date_range(range.fiscal_start,range.fiscal_end);
             $("annual-change").hidden=start===opts.receipt_year_start;
+            $("february-end").hidden=end_month.value!=="02";
         };
-        const days=()=>{
-            const max=new Date(Date.UTC(2001,Number(month.value),0)).getUTCDate();
-            const selected=Math.min(Number(day.value||dd),max);
-            day.replaceChildren();
-            for(let i=1;i<=max;i++)day.add(new Option(String(i),pad(i)));
-            day.value=pad(selected);
-            update();
+        start_month.onchange=()=>{
+            set_day(start_day,start_month.value,start_day.value);
+            update(selected_start());
         };
-        month.onchange=days;
-        day.onchange=update;
-        days();
+        start_day.onchange=()=>update(selected_start());
+        end_month.onchange=()=>{
+            const last=end_day.selectedIndex===end_day.options.length-1;
+            set_day(end_day,end_month.value,last?"":end_day.value);
+            update(start_after_end(year(),end_month.value,end_day.value));
+        };
+        end_day.onchange=()=>update(start_after_end(year(),end_month.value,end_day.value));
+        update(opts.receipt_year_start);
     }
     async function api(path,body,as_file=false) {
         if(cloud)return cloud.api(path,body,as_file);
@@ -2695,10 +2766,15 @@ function mount_studio(session_data,cloud) {
             <p class="image-note">Use PNG or JPEG files up to 16 MB. The logo is optional. A saved signature is required to issue final receipts.</p>
             </div></details>
             <details ${setup?"open":""}><summary>Annual receipt period</summary><div class="stack">
-            <div class="grid"><label class="field">Start month<select id="receipt-month"></select></label>
-            <label class="field">Start day<select id="receipt-day"></select></label></div>
+            <div class="annual-fields">
+                <label class="field">Start month<select id="receipt-month"></select></label>
+                <label class="field">Start day<select id="receipt-day"></select></label>
+                <label class="field">End month<select id="receipt-end-month"></select></label>
+                <label class="field">End day<select id="receipt-end-day"></select></label>
+            </div>
             <div class="spread number-sample"><span>Receipt year ${year()}</span><b id="annual-range" aria-live="polite"></b></div>
-            <p>Choose when each year begins. It ends the day before the next one starts. The last day determines the year shown on receipts and in receipt numbers.</p>
+            <p>Set either date. The other adjusts automatically to cover one full year. Receipt numbers use the year the period ends.</p>
+            <p id="february-end" hidden>A February month-end falls on the 28th or, in leap years, the 29th.</p>
             <p id="annual-change" class="annual-change" hidden>This changes the period for everyone in this organization. Draft donations will be regrouped and renumbered. Review them against issued receipts, which keep their original dates and numbers.</p>
             </div></details>
             <details ${setup?"open":""}><summary>Receipt numbering</summary><div class="stack">
@@ -2818,7 +2894,7 @@ function mount_studio(session_data,cloud) {
         else {dialog.close();message("Receipt settings updated");}
     }
 
-    let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=false;
+    let ledger=[], smtp={}, picked=new Set(), delivery_batch="", delivery_year="all", stop_requested=false;
     const labels_mail={cancelled:"Cancelled",ready:"Ready",missing:"Missing email",invalid:"Invalid email",sending:"Sending",failed:"Failed",unknown:"Check server",accepted:"Accepted"};
     const mail_state=r=>r.replaced_by_id?"cancelled":r.status;
     const replaceable=r=>!staff&&!r.replaced_by_id&&!["sending","unknown"].includes(r.status);
@@ -3035,10 +3111,19 @@ function mount_studio(session_data,cloud) {
                 <p>The new PDF is saved. No email has been sent.</p>`,button("close","Done")+button("delivery","Open register","Archive","btn primary"));
         } finally {busy=false;controls.forEach(c=>c.disabled=false);}
     }
+    const in_delivery_year=row=>delivery_year==="all"||String(row.tax_year)===delivery_year;
+    function delivery_batches(){
+        const batches=new Map();
+        for(const row of ledger)if(in_delivery_year(row)&&!batches.has(row.batch))batches.set(row.batch,row);
+        const select=$("mail-batch");
+        select.replaceChildren(new Option("All batches",""));
+        for(const row of batches.values())select.add(new Option(row.issue_date+" · "+row.rx_number,row.batch));
+        select.value=batches.has(delivery_batch)?delivery_batch:"";
+    }
     function delivery_rows() {
         const q=val("mail-search").toLowerCase(), status=$("mail-filter").value;
         delivery_batch=$("mail-batch").value;
-        const subset=ledger.filter(r=>(!delivery_batch||r.batch===delivery_batch) && (!status||status===mail_state(r)||(status==="active"&&!r.replaced_by_id)) &&
+        const subset=ledger.filter(r=>in_delivery_year(r)&&(!delivery_batch||r.batch===delivery_batch) && (!status||status===mail_state(r)||(status==="active"&&!r.replaced_by_id)) &&
             [r.qb_name,r.rx_number,r.email,r.replaced_by_number,r.replaces_number].some(s=>s?.toLowerCase().includes(q)));
         const enabled=subset.filter(can_send);
         const all=enabled.length>0 && enabled.every(r=>picked.has(r.id));
@@ -3082,7 +3167,7 @@ function mount_studio(session_data,cloud) {
         $("ledger").setAttribute("aria-label","Issued receipts and delivery history");
         delivery().catch(error);
     }
-    async function delivery(refresh=true) {
+    async function delivery(refresh=true,requested_year=delivery_year) {
         if(staff){
             if(dialog.open)dialog.close();
             if(!refresh)return;
@@ -3103,13 +3188,18 @@ function mount_studio(session_data,cloud) {
             } finally {if(staff)refresh_button.disabled=false;}
             if(!staff&&token!==modal_id)return;
         }
-        const batches=new Map();
-        for(const r of ledger) if(!batches.has(r.batch)) batches.set(r.batch,r);
+        const years=issued_years(ledger);
+        delivery_year=requested_year;
+        if(delivery_year!=="all"&&!years.includes(delivery_year)){
+            delivery_year="all";
+            if(!staff)throw Error("That year is no longer in the register. Choose another receipt year.");
+        }
         const info=smtp.enabled?"Outgoing account · "+smtp.from:!cloud?"Email is off. Set this organization’s SMTP credentials on the server to enable delivery.":
             "Email is off"+(smtp.from?" for "+smtp.from:"")+". "+(admin?"Open Outgoing email on the organization list to connect the sender.":"Contact your administrator to enable delivery.");
         const tools=`<div class="links"><label class="search">${svg("Search")}<input type="search" id="mail-search" placeholder="Search donors or receipts" aria-label="Search issued receipts"></label>
-            <select id="mail-batch" aria-label="Choose batch"><option value="">All batches</option>
-            ${[...batches.values()].map(r=>`<option value="${r.batch}" ${delivery_batch===r.batch?"selected":""}>${r.issue_date} · ${h(r.rx_number)}</option>`).join("")}</select>
+            <select id="mail-year" aria-label="Issued receipt year"><option value="all">All years</option>
+            ${years.map(y=>`<option value="${y}">Year ${y}</option>`).join("")}</select>
+            <select id="mail-batch" aria-label="Choose batch"></select>
             <select id="mail-filter" aria-label="Delivery status"><option value="">All statuses</option><option value="active">All active receipts</option>${Object.entries(labels_mail).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
             <div class="scroll" id="mail-table"></div><span id="mail-count" class="note"></span>`;
         if(staff){
@@ -3121,6 +3211,15 @@ function mount_studio(session_data,cloud) {
             ${ledger.length?tools:'<div class="empty"><h3>No issued receipts yet</h3>Choose Issue or export and select Final receipts to save or email them. Drafts cannot be emailed.</div>'}`,
             ledger.length?button("email-log","Email log","FileDown")+button("delivery","Refresh","RefreshCw")+button("review-delivery","Review selected","Mail","btn primary"):button("close","Done","","btn primary"),"detail mailbox");
         if(ledger.length) {
+            $("mail-year").value=delivery_year;
+            delivery_batches();
+            $("mail-year").onchange=()=>{
+                delivery_year=$("mail-year").value;
+                delivery_batch="";
+                picked.clear();
+                delivery_batches();
+                delivery_rows();
+            };
             for(const id of ["mail-filter","mail-batch","mail-search"])$(id).oninput=()=>{picked.clear();delivery_rows();};
             delivery_rows();
         }
@@ -3426,7 +3525,7 @@ function mount_studio(session_data,cloud) {
         modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts to avoid issuing a second receipt for the same donation.</p></div>
         <div><h3>Try sample data</h3><p>Turn Sample data on to practice with fictional donations. Turn it off to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Sample edits stay in this tab.</p></div>
         ${synced?"<div><h3>Continue on another device</h3><p>Each account has one private draft per organization. Choose Save changes after editing a donor. Wait for Draft saved, then sign in with the same email and open this organization. Clearing or replacing a draft applies across devices. Sample data is never saved.</p></div>":""}
-        <div><h3>Check the period and totals</h3><p>Select the receipt year above the table. The dates beside the title and the totals follow that year. An Admin sets the annual start and numbering in Receipt settings. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
+        <div><h3>Check the period and totals</h3><p>The year menu above the table lists the years in your import. Select one to update the date range and totals. Earlier years found only in the register appear under Issued receipts. Opening one keeps your draft in place. An Admin sets the annual start and numbering in Receipt settings. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
         <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update your draft’s totals. Use Review to import addresses in bulk. You can issue with matching lines or a blank donor address. Ready refers to app checks only.</p>
         <p>Each repeated line counts toward the total. Choose <b>Mark as reviewed</b> and save your changes to clear the warning in this draft. Choose <b>Undo</b> to restore it. If the matching lines change, the warning returns.</p></div>
         <div><h3>Last PDF and last email</h3><p>Last PDF shows the most recent export or download. Previewing alone leaves the date unchanged. Last email shows when the outgoing server last accepted the receipt. Dates use your local time.</p>
@@ -3482,7 +3581,13 @@ function mount_studio(session_data,cloud) {
                     break;
                 }
                 case "toggle-sample": toggle_sample();break;
-                case "delivery": leave_sample();delivery_batch="";await delivery();break;
+                case "delivery": {
+                    const refresh=!!$("mail-year");
+                    leave_sample();
+                    if(!refresh)delivery_batch="";
+                    await delivery(true,refresh?delivery_year:"all");
+                    break;
+                }
                 case "back-delivery": await delivery(false);break;
                 case "record": await view_record(receipt_row(b));break;
                 case "reissue": await view_record(receipt_row(b),true);break;

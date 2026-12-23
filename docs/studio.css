@@ -185,6 +185,13 @@ h2{font-size:1.2rem;letter-spacing:-.04em;overflow-wrap:anywhere}
 p+p{margin-top:12px}
 .stack{display:grid;gap:17px;grid-template-columns:minmax(0,1fr)}
 .grid{display:grid;gap:15px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.annual-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 15px}
+.annual-fields select{min-width:0;width:100%;font-weight:400}
+@media(max-width:480px){
+ .annual-fields{gap:12px 9px}
+ .annual-fields select{padding-left:8px;padding-right:23px;background-position:right 7px center;font-size:.83rem}
+}
+@media(max-width:355px){.annual-fields{grid-template-columns:minmax(0,1fr)}}
 .field{display:grid;gap:7px;font-weight:550;font-size:.86rem;min-width:0}
 .field input,.field textarea{font-weight:400;min-width:0;width:100%}
 input[type=file]{font-size:.82rem}
@@ -463,6 +470,17 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
  .mailbox .record-actions .icon-btn{width:32px}
  .mailbox .record-actions .link{margin-left:0;font-size:.75rem}
  .mailbox td.mail-status .tag,.mailbox td.last-pdf,.mailbox td.last-email{font-size:.74rem}
+}
+.mailbox .links:has(#mail-year){display:grid;grid-template-columns:minmax(180px,1fr) auto minmax(130px,25%) auto}
+.mailbox .links:has(#mail-year) :is(select,.search){min-width:0;width:100%;max-width:100%}
+@media(max-width:875px){
+ .mailbox .links:has(#mail-year){grid-template-columns:auto minmax(0,1fr) auto}
+ .mailbox .links:has(#mail-year) .search{grid-column:1/-1}
+}
+@media(max-width:610px){
+ .mailbox .links:has(#mail-year){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
+ .mailbox #mail-batch{grid-column:1/-1;grid-row:3}
+ .mailbox .links:has(#mail-year) select{padding-left:8px;padding-right:23px;background-position:right 6px center}
 }
 
 .tx-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0;container-type:inline-size}
