@@ -1119,6 +1119,7 @@ function repeat_review_key(lines,indices) {
 function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD",repeat_review="",on_change,svg}) {
     const {_valid_date,_amount}=ns_donations;
     const entries=[], removed=[], limit=2000;
+    let active=null;
     let next_line=dx.reduce((line,item)=>Number.isSafeInteger(item.line)?Math.min(line,item.line):line,0)-1;
     const format=cents=>{
         const digits=String(Math.abs(cents)).padStart(3,"0");
@@ -1152,18 +1153,57 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
     const notice=find(".tx-removed"), undo=find(".tx-removed button");
     const duplicates=find(".tx-duplicates"), reviewed=find(".tx-reviewed");
     const mark=duplicates.querySelector("button"), unmark=reviewed.querySelector("button");
-    const template=document.createElement("template");
+    const template=document.createElement("template"), form=document.createElement("template");
     template.innerHTML=`<div class="tx-row" role="group">
+        <div class="tx-date"><span class="tx-label">Date</span><span class="tx-value"></span></div>
+        <div class="tx-number"><span class="tx-label">Transaction</span><span class="tx-value"></span></div>
+        <div class="tx-purpose"><span class="tx-label">Purpose</span><span class="tx-value"></span></div>
+        <div class="tx-amount"><span class="tx-label">Amount (${currency})</span><span class="tx-value"></span></div>
+        <div class="tx-actions">
+            <button type="button" class="icon-btn tx-edit" title="Edit transaction">${svg("SquarePen")}</button>
+            <button type="button" class="icon-btn tx-delete" title="Delete transaction">${svg("Trash2")}</button>
+        </div>
+    </div>`;
+    form.innerHTML=`<div class="tx-row tx-editing" role="group">
         <label class="tx-date"><span>Date</span><input name="date" type="date" required></label>
         <label class="tx-number"><span>Transaction</span><input name="tx_number" type="text" maxlength="128" placeholder="Reference" autocomplete="off" required></label>
         <label class="tx-purpose"><span>Purpose</span><textarea name="purpose" rows="1" maxlength="2000" placeholder="Donation"></textarea></label>
         <label class="tx-amount"><span>Amount (${currency})</span><input name="amount" inputmode="decimal" type="text" placeholder="0.00" autocomplete="off" required></label>
-        <button type="button" class="icon-btn tx-delete" title="Delete transaction">${svg("Trash2")}</button>
+        <div class="tx-actions">
+            <button type="button" class="icon-btn tx-done" title="Done">${svg("Check")}<span>Done</span></button>
+            <button type="button" class="icon-btn tx-cancel" title="Cancel edit">${svg("X")}<span>Cancel</span></button>
+        </div>
+        <span class="tx-error" role="alert" hidden></span>
     </div>`;
     function entry(item) {
         const row=template.content.firstElementChild.cloneNode(true);
+        const [edit,trash]=row.querySelectorAll("button");
+        const record={item,row,edit,trash};
+        edit.onclick=()=>begin(record);
+        trash.onclick=()=>{
+            const index=entries.indexOf(record);
+            removed.push({index,record});
+            entries.splice(index,1);
+            row.remove();
+            refresh();
+            undo.focus();
+        };
+        display(record);
+        return record;
+    }
+    function display({row,item}) {
+        const [date,number,purpose,amount]=row.querySelectorAll(".tx-value");
+        date.textContent=item.date;
+        number.textContent=item.tx_number;
+        purpose.textContent=item.purpose;
+        amount.textContent=Number.isSafeInteger(item.amount)?format(item.amount):"";
+    }
+    /* Only the row being edited has form fields. Keep the previous values
+       untouched until Done so that cancel can restore them exactly. */
+    function begin(record,adding=false) {
+        const {item}=record, row=form.content.firstElementChild.cloneNode(true);
         const [date,number,purpose,amount]=row.querySelectorAll("input,textarea");
-        const trash=row.querySelector("button");
+        const [done,cancel]=row.querySelectorAll("button");
         date.min=fiscal_start;
         date.max=fiscal_end;
         date.value=item.date||"";
@@ -1174,47 +1214,83 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
             const cents=_amount(amount.value,currency);
             if(cents!==null)amount.value=format(cents);
         };
-        const record={item,row,date,number,purpose,amount,trash};
-        trash.onclick=()=>{
-            const index=entries.indexOf(record);
-            removed.push({index,record});
-            entries.splice(index,1);
-            row.remove();
+        const index=entries.indexOf(record);
+        row.setAttribute("aria-label","Editing transaction "+(index+1));
+        active={record,row,date,number,purpose,amount};
+        const previous_review=repeat_review;
+        function finish(save) {
+            if(save){
+                const {result,invalid}=inspect();
+                if(invalid){
+                    const error=row.querySelector(".tx-error");
+                    error.textContent=invalid.message;
+                    error.hidden=false;
+                    invalid.target.focus();
+                    return;
+                }
+                record.item=result.dx[index];
+                display(record);
+            }else repeat_review=previous_review;
+            active=null;
+            if(!save && adding){
+                entries.splice(index,1);
+                row.remove();
+            }else row.replaceWith(record.row);
             refresh();
-            (entries[index]?.trash||entries.at(-1)?.trash||undo).focus();
+            (save || !adding ? record.edit : add).focus();
+        }
+        done.onclick=()=>finish(true);
+        cancel.onclick=()=>finish(false);
+        row.onkeydown=e=>{
+            if(e.isComposing)return;
+            if(e.key==="Escape"){
+                e.preventDefault();
+                finish(false);
+            }else if(e.key==="Enter" && e.target.tagName==="INPUT"){
+                e.preventDefault();
+                finish(true);
+            }
         };
-        return record;
+        record.row.replaceWith(row);
+        refresh();
+        date.focus();
     }
     function inspect(review_action="") {
         const lines=[];
-        let total=0, problem="", message="", target;
+        let total=0, problem="", message="", target, invalid;
         if(!entries.length || entries.length>limit) {
             problem=entries.length?"Too many lines":"No transactions";
             message="A receipt needs between 1 and 2,000 transactions.";
             target=entries.length?entries[0].trash:add;
         }
-        entries.forEach(({item,date,number,purpose,amount},i)=>{
+        entries.forEach((record,i)=>{
+            const {item}=record, editing=active?.record===record;
+            const date=editing?active.date.value:item.date;
+            const ref=(editing?active.number.value:item.tx_number||"").trim();
+            const memo=(editing?active.purpose.value:item.purpose||"").trim();
+            const cents=editing?_amount(active.amount.value,currency):item.amount;
+            let bad=false;
             const valid=(field,test,label,detail)=>{
-                if(test){
-                    field.removeAttribute("aria-invalid");
-                    return;
-                }
-                field.setAttribute("aria-invalid","true");
+                if(editing)active[field].setAttribute("aria-invalid",test?"false":"true");
+                if(test)return;
+                bad=true;
+                const text="Transaction "+(i+1)+" "+detail;
+                if(editing&&!invalid)invalid={message:text,target:active[field]};
                 if(!problem){
                     problem=label;
-                    message="Transaction "+(i+1)+" "+detail;
-                    target=field;
+                    message=text;
+                    target=editing?active[field]:record.edit;
                 }
             };
-            const ref=number.value.trim(), memo=purpose.value.trim(), cents=_amount(amount.value,currency);
-            valid(date,_valid_date(date.value) && date.value>=fiscal_start && date.value<=fiscal_end,
+            valid("date",_valid_date(date) && date>=fiscal_start && date<=fiscal_end,
                 "Check date","needs a date between "+fiscal_start+" and "+fiscal_end+".");
-            valid(number,ref && ref.length<=128 && !ref.includes("\0"),"Check reference","needs a reference of up to 128 characters.");
-            valid(purpose,memo.length<=2000 && !memo.includes("\0"),"Check purpose","has an invalid purpose or exceeds 2,000 characters.");
-            valid(amount,cents!==null && cents>0 && Number.isSafeInteger(total+cents),
+            valid("number",ref && ref.length<=128 && !ref.includes("\0"),"Check reference","needs a reference of up to 128 characters.");
+            valid("purpose",memo.length<=2000 && !memo.includes("\0"),"Check purpose","has an invalid purpose or exceeds 2,000 characters.");
+            valid("amount",Number.isSafeInteger(cents) && cents>0 && Number.isSafeInteger(total+cents),
                 "Check amount","needs a positive amount within range, with at most two decimal places.");
-            if(cents!==null && Number.isSafeInteger(total+cents))total+=cents;
-            const line={...item,date:date.value,tx_number:ref,purpose:memo,amount:cents};
+            if(!editing)record.row.classList.toggle("tx-invalid",bad);
+            if(Number.isSafeInteger(cents) && Number.isSafeInteger(total+cents))total+=cents;
+            const line={...item,date,tx_number:ref,purpose:memo,amount:cents};
             lines.push(line);
         });
         const repeats=ns_donations.matching_lines(lines);
@@ -1232,57 +1308,68 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
         }
         const result={dx:lines,total,repeat_review:accepted?key:""};
         on_change({total,count:lines.length,problem,warning:warn?"Repeated lines":""});
-        return {result,message,target};
+        return {result,message,target,invalid};
     }
     function refresh() {
-        entries.forEach(({row,trash},i)=>{
+        entries.forEach(({row,edit,trash},i)=>{
             row.setAttribute("aria-label","Transaction "+(i+1));
+            edit.setAttribute("aria-label","Edit transaction "+(i+1));
             trash.setAttribute("aria-label","Delete transaction "+(i+1));
+            edit.disabled=trash.disabled=!!active;
         });
         empty.hidden=!!entries.length;
-        add.disabled=undo.disabled=entries.length>=limit;
+        add.disabled=undo.disabled=!!active || entries.length>=limit;
         notice.hidden=!removed.length;
         if(removed.length){
             const latest=removed.at(-1).record;
-            const ref=latest.number.value.trim();
+            const ref=latest.item.tx_number?.trim();
             notice.querySelector("span").textContent=ref?"Transaction "+ref+" removed.":"Transaction removed.";
         }
-        inspect();
+        return inspect();
     }
     add.onclick=()=>{
         const record=entry({line:next_line--});
         entries.push(record);
         rows.append(record.row);
-        refresh();
-        record.date.focus();
+        begin(record,true);
     };
     undo.onclick=()=>{
         const {index,record}=removed.pop();
         rows.insertBefore(record.row,entries[index]?.row||null);
         entries.splice(index,0,record);
         refresh();
-        record.date.focus();
+        record.edit.focus();
     };
     mark.onclick=()=>{inspect("mark");unmark.focus({preventScroll:true});};
     unmark.onclick=()=>{inspect("undo");mark.focus({preventScroll:true});};
-    rows.oninput=()=>inspect();
+    rows.oninput=()=>{
+        active.row.querySelector(".tx-error").hidden=true;
+        inspect();
+    };
     for(const item of dx){
         const record=entry(item);
         entries.push(record);
         rows.append(record.row);
     }
-    refresh();
+    const initial=JSON.stringify(refresh().result);
     return {
+        changed(){
+            return JSON.stringify(inspect().result)!==initial;
+        },
         read(){
-            const {result,message,target}=inspect();
+            const {result,message,target,invalid}=inspect();
+            if(invalid){
+                invalid.target.focus();
+                throw Error(invalid.message);
+            }
             if(message){
-                target.focus();
+                (active?.date||target).focus();
                 throw Error(message);
             }
             return result;
         },
         focus(){
-            (find('[aria-invalid="true"]')||entries[0]?.date||add).focus();
+            (find('[aria-invalid="true"]')||active?.date||find(".tx-invalid .tx-edit")||entries[0]?.edit||add).focus();
         }
     };
 }
@@ -1643,6 +1730,7 @@ function mount_studio(session_data,cloud) {
         if(!Array.isArray(result.numbers))throw Error("Could not verify the existing receipt numbers. Try again.");
         remember(result.numbers);
         if(Array.isArray(result.activity))index_activity(result.activity);
+        return new Set((result.archived_tests||[]).map(serial));
     }
     function next_available(tax,exclude=null){
         const reserved=sample&&!exclude?[]:donors.filter(d=>d!==exclude).map(d=>d.rx_number);
@@ -1799,13 +1887,20 @@ function mount_studio(session_data,cloud) {
         try{
             const saved=await candidate.read();
             if(!root.isConnected)return;
-            let next;
+            let next, retired=[];
             if(saved){
                 next=decode_draft(saved,org,opts.currency);
-                await refresh_numbers();
+                const tests=await refresh_numbers();
                 /* Never silently renumber the draft around newly issued
-                   receipts. The register decides which numbers are used. */
+                   receipts. Release only archived test assignments. Keep
+                   the transactions and reserve the original numbers. */
                 for(const [name,number] of next.numbers){
+                    if(tests.has(serial(number))){
+                        next.finalized.delete(name);
+                        next.overrides.delete(name);
+                        retired.push(number);
+                        continue;
+                    }
                     const row=archived.get(serial(number));
                     if(row&&row.qb_name===name&&row.currency===opts.currency&&
                        row.tax_year===tax_year(next.fiscal_start,next.fiscal_end))
@@ -1826,7 +1921,7 @@ function mount_studio(session_data,cloud) {
             last_view=view_key();
             if(next){
                 sync_notice("saved",saved_at);
-                message("Draft restored · "+source);
+                message(retired.length?"Test "+retired.join(", ")+" archived. Review the new draft number before issuing.":"Draft restored · "+source);
             }
         }catch(err){
             if(root.isConnected){
@@ -2065,6 +2160,8 @@ function mount_studio(session_data,cloud) {
         const action=sample?"Export drafts":"Issue or export";
         $("export").innerHTML = svg(sample?"Download":"ReceiptText")+action+(selected.size?` (${selected.size})`:"");
         $("export").disabled = !size;
+        const log_button=$("filters").querySelector('[data-action="log"]');
+        if(log_button)log_button.disabled=!size;
         function pager(n,label,disabled=false) {
             return `<button data-action="page" data-page="${n}" class="page ${label?"":page===n?"current":Math.abs(n-page)>1?"distant":""}" ${disabled?"disabled":""} aria-label="${label||"Page "+n}">${label?svg(label==="Previous"?"ChevronLeft":"ChevronRight"):n}</button>`;
         }
@@ -2969,6 +3066,12 @@ function mount_studio(session_data,cloud) {
             repeat_review:d.repeat_review,on_change:status,svg});
         $("rx").oninput=()=>status(current);
     }
+    function discard_detail() {
+        if(!dialog.classList.contains("donor-editor"))return true;
+        const fields=dialog.querySelectorAll("#rx,#contact,#address,#replacement-date");
+        const changed=Array.from(fields).some(field=>field.value!==field.defaultValue) || draft.editor.changed();
+        return !changed || confirm("Discard your unsaved changes to this receipt?");
+    }
     function edited() {
         const {donor:d,original}=draft, rx=val("rx");
         if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$/.test(rx)) throw Error("Use letters, digits, spaces, dashes or underscores in the receipt number.");
@@ -3149,7 +3252,7 @@ function mount_studio(session_data,cloud) {
         if(sample) return download(studio_assets.sample,"sample.csv");
         modal("Clear this draft?",`<p>This removes <b>${h(source)}</b> and its edits from ${synced?"your account on all devices":"this tab"}. Your original file, issued receipts, email history and organization settings stay unchanged.</p>`,save_buttons("clear-session","Clear draft","Trash2"));
     }
-    dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
+    dialog.addEventListener("cancel",e=>{if(busy||!discard_detail())e.preventDefault();});
     dialog.addEventListener("close",()=>{if(!dialog.open){++modal_id; draft=null; settings_return=null;dialog.replaceChildren();}});
     if(!staff)$("search").oninput=()=>{selected.clear();page=1;render_table();};
     if(!staff)root.addEventListener("change",e=>{
@@ -3248,7 +3351,7 @@ function mount_studio(session_data,cloud) {
                 case "reset": reset();break;
                 case "clear-session": await clear_workspace();break;
                 case "help": help();break;
-                case "close": dialog.close();break;
+                case "close": if(discard_detail())dialog.close();break;
             }
         } catch(err) { error(err); }
     });

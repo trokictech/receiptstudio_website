@@ -10,9 +10,9 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="fonts.css?v=manrope-1">
 <link rel="stylesheet" href="accounts.css?v=manrope-1" id="account-style">
-<link rel="stylesheet" href="studio.css?v=manrope-1" id="studio-style" media="not all">
+<link rel="stylesheet" href="studio.css?v=receipt-review-1" id="studio-style" media="not all">
 <script defer src="config.js"></script>
-<script defer src="studio.js?v=donation-total-1"></script>
+<script defer src="studio.js?v=receipt-review-1"></script>
 <script defer src="client.js?v=delivery-1"></script>
 </head>
 <body>
@@ -319,10 +319,7 @@
 </div></header>
 <main class="wrap">
   <div class="workspace-bar"><a href="/" id="workspace"></a><div class="actions"><span id="operator"></span><button class="link" data-action="logout">Sign out</button></div></div>
-  <div class="titlebar"><div class="title"><h1 id="title"></h1><span id="source"></span></div>
-    <div class="actions"><button class="btn outline" data-action="period" id="period"></button>
-      <button class="btn primary" data-action="export" id="export"></button></div>
-  </div>
+  <div class="titlebar"><div class="title"><h1 id="title"></h1><span id="source"></span></div></div>
   <section class="hero" aria-label="Donation summary"><div id="stats"></div><svg class="art" width="420" height="185" viewBox="0 0 420 185" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
 <defs>
  <linearGradient id="paper" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f6f4ff"/></linearGradient>
@@ -365,8 +362,14 @@
 </section>
   <div id="notice" aria-live="polite"></div>
   <section id="ledger" class="card" aria-label="Records">
-    <div class="toolbar"><label class="search"><svg class="i" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input type="search" id="search" placeholder="Search donors or receipt numbers" aria-label="Search"></label>
-      <div class="filters" id="filters"></div></div>
+    <div class="toolbar" role="group" aria-label="Record filters and actions">
+      <label class="search"><svg class="i" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input type="search" id="search" placeholder="Search donors or receipt numbers" aria-label="Search"></label>
+      <div class="filters">
+        <button class="btn outline" data-action="period" id="period" aria-haspopup="dialog"></button>
+        <div id="filters"></div>
+        <button class="btn primary" data-action="export" id="export" aria-haspopup="dialog"></button>
+      </div>
+    </div>
     <div id="selection"></div><div class="scroll" id="table"></div>
     <div class="pages" id="pages"></div>
   </section>
