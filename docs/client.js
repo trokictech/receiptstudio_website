@@ -1079,6 +1079,30 @@ async function open_site_mail(user,call) {
             problem.textContent=e.message;
         } finally {opening=false;choices.removeAttribute("aria-busy");}
     }
+    /* Leave the receipt icon in place until the private image loads. Old
+       responses cannot populate a different chooser or signed-out page. */
+    async function show_logos(badges,size) {
+        if(!Number.isSafeInteger(size)||size<1)return;
+        const ids=Array.from(badges.keys());
+        const current=id=>session&&!accounts.hidden&&badges.get(id)?.isConnected;
+        for(let i=0;i<ids.length;i+=size){
+            if(!current(ids[i]))return;
+            try {
+                const batch=ids.slice(i,i+size);
+                const {logos}=await call("organizationLogos",undefined,{ids:batch});
+                for(const {id,logo} of logos){
+                    if(!batch.includes(id)||!current(id)||typeof logo!=="string"||!/^data:image\/png;base64,[a-z0-9+/]+=*$/i.test(logo))continue;
+                    const image=new Image();
+                    image.alt="";
+                    image.decoding="async";
+                    image.onload=()=>{if(current(id))badges.get(id).replaceChildren(image);};
+                    image.src=logo;
+                }
+            } catch {
+                /* The organization links and their fallback icons still work. */
+            }
+        }
+    }
     async function choose(message="",created){
         unmount();
         clear_picker();
@@ -1088,10 +1112,12 @@ async function open_site_mail(user,call) {
         picker.querySelector("h1").focus();
         try {
             const user=await call("me");
+            const badges=new Map();
             $("who").textContent=user.account+(user.admin?" · Site owner":"");
             if(user.admin===true)show_admin(user.deletedOrganizations||[],user);
             for(const org of user.organizations){
                 const card=copy("organization");
+                badges.set(org.id,card.querySelector(".badge"));
                 const name=card.querySelector(".name");
                 name.textContent=org.name;
                 if(!user.admin){
@@ -1126,6 +1152,7 @@ async function open_site_mail(user,call) {
                 else problem.textContent="Ask your administrator for access to an organization.";
             }
             if(created && user.admin===true)await select(created);
+            if(!accounts.hidden)show_logos(badges,user.logo_batch);
         } catch(e) {if(session)logout(e.message);}
     }
     form.onsubmit=async event=>{

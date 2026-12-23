@@ -398,7 +398,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     const default_template = "{year}-{0000}";
-    function number_plan(template, year, first = 1, history = [], reserved = []) {
+    function number_plan(template, year, first = 1, history = [], reserved = [], archived_tests = []) {
         if (!Number.isSafeInteger(first) || first < 1 || first > 999999999)
             throw Error("Choose a starting number between 1 and 999,999,999.");
         if (typeof template !== "string" || template.length > 48 || template.trim() !== template)
@@ -412,15 +412,22 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             throw Error("Shorten the format to leave room for a nine-digit sequence.");
         const make = n => prefix + String(n).padStart(zeros.length, "0") + suffix;
         const used = new Set(), head = prefix.toUpperCase(), tail = suffix.toUpperCase();
+        const tests = new Set(Array.from(archived_tests, number => number.toUpperCase()));
+        const reserved_tests = [];
         let cursor = first;
-        /* Follow the highest issued serial in the same series, even if the
-           padding has changed. Never fill gaps left by cancelled receipts. */
+        /* Issued and cancelled receipts advance the series. An archived
+           test reserves only its own serial, even if the padding changes. */
         for (const entry of history) {
             const key = entry.toUpperCase();
             used.add(key);
             if (!key.startsWith(head) || !key.endsWith(tail)) continue;
             const value = key.slice(head.length, key.length - tail.length);
-            if (/^\d{1,9}$/.test(value)) cursor = Math.max(cursor, Number(value) + 1);
+            if (!/^\d{1,9}$/.test(value)) continue;
+            if (tests.has(key)) {
+                const number = make(Number(value));
+                used.add(number.toUpperCase());
+                if (Number(value) >= first) reserved_tests.push(number);
+            } else cursor = Math.max(cursor, Number(value) + 1);
         }
         for (const entry of reserved) used.add(entry.toUpperCase());
         function next() {
@@ -432,7 +439,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             }
             throw Error("This receipt series is full. Choose a new format under Receipt settings.");
         }
-        return { next, example: make(first) };
+        return { next, example: make(first), reserved_tests };
     }
 
     /* Combine this period’s edits with untouched lines from all other
@@ -1381,7 +1388,7 @@ function draft_document(state,org,currency,assignments) {
     if(state.sample)throw Error("Sample data cannot be saved to your account.");
     const {data,source,fiscal_start,fiscal_end,start_number,issue_date,working_rows}=state;
     return {
-        format:1,org,currency,source,fiscal_start,fiscal_end,start_number,issue_date,
+        format:1,numbering_version:2,org,currency,source,fiscal_start,fiscal_end,start_number,issue_date,
         report:{
             total:data.imported_total??data.rows.reduce((sum,row)=>sum+row.amount,0),
             count:data.imported_count??data.rows.length,
@@ -1455,7 +1462,40 @@ function decode_draft(doc,org,currency) {
         search:view.search,selected:new Set()
     };
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={draft_document,decode_draft};
+
+/* Earlier clients started the entire draft after an archived test, then
+   pinned every assignment on reopening. Only repair a matching automatic
+   sequence. Never renumber issued receipts or infer changes to mixed lists. */
+function repair_test_sequence(state,template,issued,tests) {
+    const {numbers,overrides,finalized,fiscal_start,fiscal_end,start_number}=state;
+    if(!tests.size||!numbers.size||finalized.size)return false;
+    const {number_plan,tax_year}=globalThis.ns_donations;
+    const tax=tax_year(fiscal_start,fiscal_end);
+    const pinned=overrides.size===numbers.size;
+    const manual=pinned?new Map():overrides;
+    const previous=number_plan(template,tax,start_number,issued,manual.values());
+    const corrected=number_plan(template,tax,start_number,issued,manual.values(),tests);
+    const changes=new Map();
+    try{
+        for(const [name,number] of numbers){
+            if(issued.has(number.toUpperCase()))return false;
+            if(manual.has(name))continue;
+            if(number!==previous.next())return false;
+            const next=corrected.next();
+            if(next!==number)changes.set(name,next);
+        }
+    }catch{
+        /* A full series cannot be matched to a previous automatic run. */
+        return false;
+    }
+    for(const [name,number] of changes){
+        numbers.set(name,number);
+        overrides.set(name,number);
+    }
+    return changes.size>0;
+}
+
+if(typeof module!=="undefined"&&module.exports)module.exports={draft_document,decode_draft,repair_test_sequence};
 
 ;
 /* Keep one serial writer for the signed-in organization. Only the current
@@ -1653,6 +1693,7 @@ function mount_studio(session_data,cloud) {
     let tab = 0, sort_key = "", direction = 1, page = 1, page_size = 10, filter = "all", visible = [];
     let selected = new Set(), addresses = new Map(), emails = new Map(), overrides = new Map();
     const issued = new Set();
+    let archived_tests = new Set();
     let finalized = new Map(), draft_exports = new Map(), repeat_reviews = new Map();
     let working_rows;
     const serial = number => number.toUpperCase();
@@ -1730,11 +1771,11 @@ function mount_studio(session_data,cloud) {
         if(!Array.isArray(result.numbers))throw Error("Could not verify the existing receipt numbers. Try again.");
         remember(result.numbers);
         if(Array.isArray(result.activity))index_activity(result.activity);
-        return new Set((result.archived_tests||[]).map(serial));
+        archived_tests=new Set((result.archived_tests||[]).map(serial));
     }
     function next_available(tax,exclude=null){
         const reserved=sample&&!exclude?[]:donors.filter(d=>d!==exclude).map(d=>d.rx_number);
-        return ns_donations.number_plan(opts.number_template,tax,exclude?start_number:opts.number_start,sample&&exclude?[]:issued,reserved).next();
+        return ns_donations.number_plan(opts.number_template,tax,exclude?start_number:opts.number_start,sample&&exclude?[]:issued,reserved,archived_tests).next();
     }
     function remember_issue(number){
         const d=donors.find(item=>item.rx_number===number);
@@ -1810,7 +1851,7 @@ function mount_studio(session_data,cloud) {
     function rebuild() {
         const next=_get_donors_active(working_rows,fiscal_start,fiscal_end,start_number);
         const plan=ns_donations.number_plan(opts.number_template,year(),start_number,sample?[]:issued,
-            [...overrides.values(),...finalized.values()]);
+            [...overrides.values(),...finalized.values()],archived_tests);
         for(const d of next){
             d.original = finalized.get(d.qb_name) || overrides.get(d.qb_name) || plan.next();
             d.rx_number = d.original;
@@ -1887,15 +1928,17 @@ function mount_studio(session_data,cloud) {
         try{
             const saved=await candidate.read();
             if(!root.isConnected)return;
-            let next, retired=[];
+            let next, repaired=false, retired=[];
             if(saved){
                 next=decode_draft(saved,org,opts.currency);
-                const tests=await refresh_numbers();
+                await refresh_numbers();
+                if(saved.numbering_version===undefined)
+                    repaired=repair_test_sequence(next,opts.number_template,issued,archived_tests);
                 /* Never silently renumber the draft around newly issued
                    receipts. Release only archived test assignments. Keep
                    the transactions and reserve the original numbers. */
                 for(const [name,number] of next.numbers){
-                    if(tests.has(serial(number))){
+                    if(archived_tests.has(serial(number))){
                         next.finalized.delete(name);
                         next.overrides.delete(name);
                         retired.push(number);
@@ -1921,7 +1964,10 @@ function mount_studio(session_data,cloud) {
             last_view=view_key();
             if(next){
                 sync_notice("saved",saved_at);
-                message(retired.length?"Test "+retired.join(", ")+" archived. Review the new draft number before issuing.":"Draft restored · "+source);
+                if(repaired){
+                    save_cloud();
+                    message("Draft numbers corrected. The archived test number stays reserved.");
+                }else message(retired.length?"Test "+retired.join(", ")+" archived. Review the new draft number before issuing.":"Draft restored · "+source);
             }
         }catch(err){
             if(root.isConnected){
@@ -2109,12 +2155,15 @@ function mount_studio(session_data,cloud) {
     }
     function row(item) {
         const d = donors[item.id], checked = selected.has(d.id);
-        const action = `<td class="col-actions">${icon_button("detail",(d.finalized?"View issued receipt for ":"Edit ")+d.qb_name,d.finalized?"Archive":"SquarePen")}</td>`;
+        const edit = icon_button("detail",(d.finalized?"View issued receipt for ":"Edit ")+d.qb_name,d.finalized?"Archive":"SquarePen");
+        const receipt = tab===1||d.finalized?"":icon_button("export-donor",
+            (sample?"Export draft for ":"Issue or export receipt for ")+d.qb_name,sample?"Download":"ReceiptText");
+        const action = `<td class="col-actions">${edit}${receipt}</td>`;
         if(tab===1) return `<tr data-donor="${d.id}"><td>${item.date}</td><td class="code">${h(item.tx_number||"—")}</td><td class="wrap-text"><b>${h(d.qb_name)}</b></td><td class="wrap-text">${h(item.purpose||"Donation")}</td><td class="num amount">${money(item.amount)}</td>${action}</tr>`;
         const state = d.finalized?"Issued":d.flags.length? (tab===2?d.flags[0]+(d.flags.length>1?" +"+(d.flags.length-1):""):"Needs review"):repeat_warning(d)?"Repeated lines":"Ready";
         return `<tr data-donor="${d.id}" class="${checked?"selected":""}"><td class="check"><input type="checkbox" data-check="${d.id}" aria-label="Select ${h(d.qb_name)}" ${checked?"checked":""}></td>
         <td>${person(d)}</td><td class="code">${h(d.rx_number)}</td><td class="lines">${d.dx.length}</td>
-        <td class="num amount">${money(d.total)}</td>${activity_cells(d.activity)}<td class="status">${tag(!for_review(d),state)}</td>${action}</tr>`;
+        <td class="num amount">${money(d.total)}</td><td class="status">${tag(!for_review(d),state)}</td>${activity_cells(d.activity)}${action}</tr>`;
     }
     function targets() {
         const ids = selected.size?selected:new Set(visible.map(d=>d.id));
@@ -2148,9 +2197,9 @@ function mount_studio(session_data,cloud) {
         const start=(page-1)*page_size, end=Math.min(size,start+page_size);
         const head = is_tx?header("date","Date")+header("tx_number","Transaction no.")+header("qb_name","Donor")+header("purpose","Purpose")+header("amount","Amount","num"):
             '<th class="check"><input type="checkbox" id="check-all" aria-label="Select all matching donors"></th>'+header("qb_name","Donor")+header("rx_number","Receipt no.","code")+header("count","Lines","lines")+header("total","Amount","num")+
-            header("last_pdf_at","Last PDF","last-pdf")+header("last_email_at","Last email","last-email")+header("status",tab===2?"Issue":"Status","status");
+            header("status",tab===2?"Issue":"Status","status")+header("last_pdf_at","Last PDF","last-pdf")+header("last_email_at","Last email","last-email");
         const all_good = tab===2 && filter==="all" && !donors.some(for_review) && !data.issues.length;
-        $("table").innerHTML = size?`<table class="${is_tx?"table-lines":"table-donors"}"><thead><tr>${head}<th class="col-actions" aria-label="Open"></th></tr></thead><tbody>${visible.slice(start,end).map(row).join("")}</tbody></table>`:
+        $("table").innerHTML = size?`<table class="${is_tx?"table-lines":"table-donors"}"><thead><tr>${head}<th class="col-actions" aria-label="Actions"></th></tr></thead><tbody>${visible.slice(start,end).map(row).join("")}</tbody></table>`:
             `<div class="empty">${svg(all_good?"CircleCheckBig":"Search")}<h3>${all_good?"Review complete":!donors.length?"No donations in this period":"No matching records"}</h3>${all_good?"All donor records have passed the data checks.":!donors.length?button("period","Change dates","","link"):button("clear","Clear search and filters","","link")}</div>`;
         if($("check-all")) {
             $("check-all").checked = selected.size===size;
@@ -2334,16 +2383,23 @@ function mount_studio(session_data,cloud) {
         ${treasurer?field("issue_date","Issue date",opts.issue_date,"date"):""}
         ${field("start-no","Starting number",start_number,"number",'min="1" max="999999999" step="1" aria-describedby="sequence-help"')}
         <div class="spread number-sample"><span class="subtle">Next automatic receipt number</span><b id="sequence-example" aria-live="polite"></b></div>
-        <p id="sequence-help">This is the lowest number to use for this batch. Keep the default (${h(opts.number_start)}) unless you need to continue from another system. For example, after 42, enter 43. Receipt Studio skips issued and cancelled numbers.</p>
+        <p id="sequence-help">The default for this organization is ${h(opts.number_start)}. Receipt Studio continues after the highest issued or cancelled number in this series. If you issued receipts elsewhere, enter the next unused number.</p>
+        <p id="sequence-reserved" hidden></p>
         <p>Numbers follow donors in alphabetical order. Changing the dates or starting number resets manual numbers. Your transaction edits stay in the draft.</p>`,save_buttons("apply-period","Apply period","Check"));
         for(const id of ["start","end","start-no"])$(id).oninput=sequence_example;
         sequence_example();
     }
     function sequence_example(){
-        const example=$("sequence-example");
+        const example=$("sequence-example"), reserved=$("sequence-reserved");
+        reserved.hidden=true;
         try{
             const tax=tax_year(val("start"),val("end"));
-            example.textContent=ns_donations.number_plan(opts.number_template,tax,Number(val("start-no")),sample?[]:issued).next();
+            const plan=ns_donations.number_plan(opts.number_template,tax,Number(val("start-no")),sample?[]:issued,[],archived_tests);
+            example.textContent=plan.next();
+            if(plan.reserved_tests.length){
+                reserved.textContent="Receipt Studio skips "+plan.reserved_tests.join(", ")+" because "+(plan.reserved_tests.length===1?"an archived test used that number.":"archived tests used those numbers.");
+                reserved.hidden=false;
+            }
             example.classList.remove("invalid");
         }catch(err){
             example.textContent=err.message;
@@ -2534,7 +2590,7 @@ function mount_studio(session_data,cloud) {
             ${field("number_start","Default starting number",opts.number_start,"number",'min="1" max="999999999" step="1"')}</div>
             <div class="spread number-sample"><span class="subtle">Format example</span><b id="number-example" aria-live="polite"></b></div>
             <p>Use {year} for the tax year and {0000} for a four-digit sequence. Add a prefix or change the number of zeros. Omit {year} for one continuous series.</p>
-            <p>Each series continues after its highest issued number. If you issued receipts elsewhere, set the starting number above those numbers. Changing this setting renumbers unissued drafts.</p>
+            <p>Each series continues after its highest issued or cancelled number and skips reserved numbers. If you issued receipts elsewhere, start above those numbers. Changes renumber unissued drafts.</p>
             </div></details>
             <details ${setup?"open":""}><summary>Contact details and receipt style</summary><div class="stack">
             <div class="grid">${field("website","Website",opts.website)}${field("contact_email","Contact email",opts.contact_email)}
@@ -2855,12 +2911,12 @@ function mount_studio(session_data,cloud) {
         const all=enabled.length>0 && enabled.every(r=>picked.has(r.id));
         $("mail-table").innerHTML=subset.length?`<table><thead><tr>
             ${staff?"<th hidden></th>":`<th><input id="mail-all" aria-label="Select all sendable matching receipts" type="checkbox" ${enabled.length?"":"disabled"} ${all?"checked":""}></th>`}
-            <th>Donor and recipient</th><th>Receipt</th><th class="last-pdf">Last PDF</th><th class="last-email">Last email</th><th>Status</th><th>Actions</th></tr></thead><tbody>${subset.map(r=>`
+            <th>Donor and recipient</th><th>Receipt</th><th>Status</th><th class="last-pdf">Last PDF</th><th class="last-email">Last email</th><th>Actions</th></tr></thead><tbody>${subset.map(r=>`
             <tr data-record="${r.id}">${staff?"<td hidden></td>":`<td><input aria-label="Select ${h(r.rx_number)}" data-mail="${r.id}" type="checkbox" ${can_send(r)?"":"disabled"} ${picked.has(r.id)?"checked":""}></td>`}
             <td class="wrap-text"><b>${h(r.qb_name)}</b><br><span class="subtle">${h(r.email||"No email")}</span></td>
              <td>${receipt_link(r.id)}<br><span class="subtle">${amount_label(r.total,r.currency)} · ${h(r.issue_date)}</span>
                 ${r.replaced_by_id?`<br><span class="subtle">Replaced by ${receipt_link(r.replaced_by_id)}</span>`:r.replaces_id?`<br><span class="subtle">Replaces ${receipt_link(r.replaces_id)}</span>`:""}</td>
-            ${activity_cells(r)}<td><span title="${h(r.message)}">${tag(["accepted","ready"].includes(mail_state(r)),labels_mail[mail_state(r)])}</span></td>
+            <td class="mail-status"><span title="${h(r.message)}">${tag(["accepted","ready"].includes(mail_state(r)),labels_mail[mail_state(r)])}</span></td>${activity_cells(r)}
             <td><div class="record-actions">${icon_button("view-email","Review email and history","Mail")}${icon_button("get-pdf",r.replaced_by_id?"Download cancelled PDF":"Download issued PDF","Download")}${staff&&smtp.enabled&&mail_state(r)==="accepted"?button("view-email","Resend","","link"):replaceable(r)?button("reissue","Reissue","","link"):""}</div></td></tr>`).join("")}</tbody></table>`:
             '<div class="empty">No matching receipts.</div>';
         if($("mail-all"))$("mail-all").onchange=e=>{
@@ -3243,7 +3299,7 @@ function mount_studio(session_data,cloud) {
         <div><h3>Last PDF and last email</h3><p>Last PDF shows the most recent export or download. Previewing alone leaves the date unchanged. Last email shows when the outgoing server last accepted the receipt. Dates use your local time.</p>
         <p>Prior means another active receipt matched the donor name, tax year and currency. Check that receipt in Issued before issuing again.</p></div>
         <div><h3>Correct a receipt</h3><p>Open Issued and select a number to review its saved transactions. Choose Reissue to prepare a replacement with a fresh number. Confirming it cancels the original and keeps both records. Email is a separate step.</p></div>
-        <div><h3>Issue or export receipts</h3><p>Choose selected donors or all matching donors across pages. In Transactions, each receipt includes all lines for that donor in the period. Drafts are for review only.</p>
+        <div><h3>Issue or export receipts</h3><p>Use the receipt icon beside the pencil for one donor. The toolbar button uses the selected donors, or all matching donors across pages if none are selected. In Transactions, each receipt includes all lines for that donor in the period. Drafts are for review only.</p>
         <p>For final receipts, review the sender and recipients. Issue &amp; email sends the saved PDFs directly. Issue &amp; download saves a copy on your device. Issue only keeps the PDFs in the register for later. You can email a saved receipt from Issued &amp; delivery without issuing it again.</p></div>
         ${callout("Only issue final receipts for cash donations where the donor received no benefit in return. PDFs contain a signature image and have no document encryption or digital signature.")}`,
         button("sample-csv","Sample CSV","Download")+button("close","Done","","btn primary"));
@@ -3275,6 +3331,7 @@ function mount_studio(session_data,cloud) {
         }
         if(busy || e.target.closest("input,select,textarea,label")) return;
         const b=e.target.closest("[data-action]"), tr=e.target.closest("[data-donor]");
+        if(!b&&e.target.closest(".col-actions"))return;
         const action=b?.dataset.action || (tr?"detail":"");
         if(staff&&!register_actions.has(action))return;
         if(treasurer&&["settings","save-settings","export-settings"].includes(action))return;
@@ -3339,6 +3396,11 @@ function mount_studio(session_data,cloud) {
                 case "close-viewer": viewer.close();break;
                 case "save-detail": save_detail();dialog.close();message("Receipt updated");break;
                 case "single": export_dialog([save_detail()]);break;
+                case "export-donor": {
+                    const d=donors[Number(tr.dataset.donor)];
+                    if(d&&!d.finalized)export_dialog([d]);
+                    break;
+                }
                 case "export": export_dialog(targets());break;
                 case "generate": await generate();break;
                 case "issue-email": await generate("email");break;

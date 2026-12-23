@@ -237,7 +237,7 @@ progress{accent-color:var(--accent);width:100%}
  .top{height:auto;flex-wrap:wrap;padding-top:12px;gap:10px}nav{order:3;width:100%;height:46px;gap:28px}.titlebar{margin-top:24px}.hero{min-height:146px}.art{width:25%;right:-3%}#stats{width:83%}.stat-label{font-size:.85rem}.stat{padding-inline:2.5%}.metric{font-size:1.65rem}.toolbar{padding:15px}.person b,.person small{max-width:185px}.search{width:47%}.person{gap:9px}.status .tag{font-size:.75rem}th:first-child,td:first-child{padding-left:15px}.avatar{width:34px;height:34px}.col-actions{width:42px}td:last-child,th:last-child{padding-right:9px}
 }
 @media(max-width:790px){
- .art{display:none}#stats{width:100%}.titlebar{align-items:flex-start;flex-direction:column;gap:15px;margin-bottom:16px}.search{width:100%}.hero{margin-bottom:17px}.top .utilities{gap:0}.top .vline{margin:0 10px 0 5px}td,th{font-size:.84rem}.table-donors .col-actions,.table-donors .lines,.table-donors .code{display:none}.table-donors{table-layout:fixed}.table-donors .check{width:41px}.table-donors .num{width:125px}.table-donors .status{width:130px;padding-left:14px}.person b,.person small{max-width:100%}.person>div{min-width:0}.pages{padding:12px 15px}
+ .art{display:none}#stats{width:100%}.titlebar{align-items:flex-start;flex-direction:column;gap:15px;margin-bottom:16px}.search{width:100%}.hero{margin-bottom:17px}.top .utilities{gap:0}.top .vline{margin:0 10px 0 5px}td,th{font-size:.84rem}.table-donors .lines,.table-donors .code{display:none}.table-donors{table-layout:fixed}.table-donors .check{width:41px}.table-donors .num{width:125px}.table-donors .status{width:130px;padding-left:14px}.person b,.person small{max-width:100%}.person>div{min-width:0}.pages{padding:12px 15px}
 }
 @media(max-width:580px){
  .wrap{width:92%}.identity{font-size:1rem;gap:7px}.identity img{width:39px}.utilities .icon-btn{width:31px}.utilities .icon-btn .i{width:18px}.top .vline{display:none}.utilities .btn{margin-left:6px;padding:0 10px;font-size:.8rem;gap:5px;min-height:35px}nav{justify-content:space-between;gap:6px}nav button{font-size:.825rem;gap:5px}nav button .i{width:16px}.title{gap:9px}h1{font-size:1.46rem}.tag{font-size:.75rem}.titlebar .btn{padding:0 11px;font-size:.84rem;gap:6px}.titlebar .btn .i{width:16px}#stats{display:grid;grid-template-columns:repeat(3,1fr);row-gap:19px;padding:21px 16px;align-items:start}.stat:first-child{grid-column:1/-1;padding:0}.art{display:block;width:48%;top:0;right:-3%}.stat{padding-left:14px}.stat:nth-child(2){padding-left:0;border-left:none}.stat-label{font-size:.79rem;gap:4px}.stat-label svg.i{width:16px;height:16px}.metric{margin-top:7px;font-size:1.35rem}.stat:first-child .metric{font-size:1.7rem}.metric small{font-size:.7rem}.toolbar{padding:13px}.filters select,.filters .btn{font-size:.82rem;min-height:38px}.filters .btn{padding-inline:10px}.filters select{padding-left:32px;padding-right:29px;background-position:right 8px center}.select>.i{left:10px;width:16px}input[type=search]{font-size:.855rem}.table-donors .num{width:98px}.table-donors .status{width:50px;text-align:center;padding:0 7px 0 0}.table-donors th.status{font-size:0}.table-donors .status .tag{padding:6px;border-radius:50%;font-size:0;gap:0}.table-donors .check{width:32px;padding-left:12px}.avatar{display:none}.person small{font-size:.75rem}.table-donors td{padding-block:12px;height:65px}.pages{font-size:.8rem}.pages .row-size, .pages .page.distant{display:none}.dialog-header,.dialog-foot,.dialog-body{padding:15px}.dialog-foot{gap:8px}.dialog-foot .btn{font-size:.82rem;padding-inline:11px}.dialog-body .grid{grid-template-columns:minmax(0,1fr)}#toast{width:90%;text-align:center}footer,footer .link{font-size:.74rem}.detail .spread{gap:8px;flex-wrap:wrap}.actions{gap:7px}.btn{min-height:40px}
@@ -293,7 +293,7 @@ progress{accent-color:var(--accent);width:100%}
 .replace-review strong{font-size:1.07rem}
 .mailbox td:nth-child(3) .link{white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:240px}
 .mailbox .links select{max-width:35%}
-@media(max-width:760px){
+@media(max-width:960px){
  .mailbox .links select{flex:1;min-width:0;max-width:100%}
  .mailbox .links .search{flex:1 0 100%}
  .mailbox table,.mailbox tbody{display:block;width:100%}
@@ -303,7 +303,7 @@ progress{accent-color:var(--accent);width:100%}
  .mailbox tbody tr td:first-child{grid-column:1;grid-row:1/3;width:auto}
  .mailbox tbody tr td:nth-child(2){grid-column:2/4;width:100%;max-width:none}
  .mailbox tbody tr td:nth-child(3){grid-column:2/4;line-height:1.5}
- .mailbox tbody tr td:nth-child(6){grid-column:1/3;align-self:center}
+ .mailbox tbody tr td.mail-status{grid-column:1/3;align-self:center}
  .mailbox tbody tr td:nth-child(7){grid-column:3}
  .mailbox .dialog-foot{gap:6px}
  .mailbox .dialog-foot .btn{padding:0 7px;font-size:.77rem}
@@ -354,13 +354,13 @@ progress{accent-color:var(--accent);width:100%}
 .staff-workspace .mailbox td:nth-child(3){line-height:1.55}
 .staff-workspace .mailbox .link{max-width:100%;overflow-wrap:anywhere}
 .staff-workspace .empty{font-size:.945rem}
-@media(max-width:760px){
+@media(max-width:960px){
  .staff-workspace .top{min-height:60px}
  .staff-workspace .links,.staff-workspace #mail-count{padding:14px}
  .staff-workspace .mailbox tbody tr{padding:15px;grid-template-columns:minmax(0,1fr) auto}
  .staff-workspace .mailbox tbody tr td{height:auto}
  .staff-workspace .mailbox tbody tr td:nth-child(2),.staff-workspace .mailbox tbody tr td:nth-child(3){grid-column:1/-1;padding:0}
- .staff-workspace .mailbox tbody tr td:nth-child(6){grid-column:1}
+ .staff-workspace .mailbox tbody tr td.mail-status{grid-column:1}
  .staff-workspace .mailbox tbody tr td:nth-child(7){grid-column:2}
  .staff-workspace .record-actions .link{margin-left:2px;font-size:.8rem}
 }
@@ -389,6 +389,7 @@ progress{accent-color:var(--accent);width:100%}
  #stats{grid-template-columns:1fr 1.16fr 1fr}
  .stat-label{font-size:.795rem}
  .stat:not(:first-child) .i{display:none}
+ .table-donors th.status{display:flex;align-items:center;justify-content:center}
  .table-donors .status .sort::before{content:"";background:var(--muted);width:6px;height:6px;border-radius:50%}
  .stat:first-child .metric{font-size:clamp(1.22rem,6vw,1.7rem)}
 }
@@ -396,43 +397,70 @@ progress{accent-color:var(--accent);width:100%}
 td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:tabular-nums}
 .no-activity{color:#858da4}
 .last-pdf small,.last-email small{display:block;font-size:.74rem;color:var(--muted);margin-top:4px;white-space:normal;overflow-wrap:anywhere;max-width:120px}
-.table-donors .status{padding-left:2%}
+.table-donors .status{padding-left:16px}
+.table-donors .status .tag{white-space:normal;max-width:148px}
+.table-donors td.code{white-space:normal;overflow-wrap:anywhere;min-width:101px}
+.table-donors .person :is(b,small){max-width:265px}
+.table-donors .col-actions{padding-left:2px;cursor:default}
+.table-donors .col-actions .icon-btn+.icon-btn{margin-left:3px;color:var(--violet)}
 .mailbox td:nth-child(2){width:26%;max-width:260px}
 .mailbox :is(.last-pdf,.last-email){padding-inline:8px}
 .number-sample{gap:10px;flex-wrap:wrap}
-@media(min-width:961px) and (max-width:1190px){
+@media(min-width:961px) and (max-width:1290px){
  .table-donors :is(th,td){padding-inline:8px}
  .table-donors .person{gap:8px}
  .table-donors .person :is(b,small){max-width:185px}
- .table-donors .col-actions{width:42px}
+ .table-donors .status{padding-left:9px}
+}
+@media(min-width:961px) and (max-width:1050px){
+ .table-donors .avatar{display:none}
+ .table-donors .person :is(b,small){max-width:160px}
 }
 @media(max-width:960px){
  .table-donors,.table-donors thead,.table-donors tbody{display:block;width:100%}
- .table-donors tr{display:grid;grid-template-columns:41px minmax(0,1fr) 125px 140px;align-items:center;border-bottom:1px solid var(--line)}
- .table-donors :is(.col-actions,.lines,.code),.table-donors th:is(.last-pdf,.last-email){display:none}
+ .table-donors tr{display:grid;grid-template-columns:41px minmax(0,1fr) 116px 146px 94px;align-items:center;border-bottom:1px solid var(--line)}
+ .table-donors :is(.lines,.code),.table-donors th:is(.last-pdf,.last-email){display:none}
  .table-donors :is(td,th){min-width:0;border:0;width:auto}
  .table-donors thead tr{background:#fafbfc}
  .table-donors .person>div{min-width:0}
  .table-donors .person :is(b,small){max-width:100%}
  .table-donors td{height:auto;padding-block:12px 6px}
  .table-donors .status{grid-column:4;grid-row:1}
+ .table-donors .status .tag{max-width:100%}
+ .table-donors .col-actions{grid-column:5;grid-row:1;padding:0 9px 0 0}
+ .table-donors td.col-actions{grid-row:1/3}
+ .table-donors .icon-btn{width:40px;height:40px}
  .table-donors td.last-pdf,.table-donors td.last-email{grid-row:2;align-self:start;font-size:.76rem;padding-block:1px 11px}
  .table-donors td.last-pdf{grid-column:2}
  .table-donors td.last-email{grid-column:3/5}
  .table-donors .activity-caption{display:inline;color:var(--muted);font-weight:550}
 }
+@media(max-width:700px){
+ .table-donors .avatar{display:none}
+}
 @media(max-width:580px){
  .table-donors tr{grid-template-columns:32px minmax(0,1fr) 96px 43px}
  .table-donors .status{width:auto;padding-left:0}
- .table-donors td.last-pdf,.table-donors td.last-email{padding-right:2px;font-size:.73rem}
+ .table-donors th.col-actions{display:none}
+ .table-donors td.col-actions{grid-column:3/5;grid-row:2/4;padding-bottom:8px}
+ .table-donors td.last-pdf,.table-donors td.last-email{grid-column:2;grid-row:2;padding:1px 0 2px 9px;font-size:.73rem}
+ .table-donors td.last-email{grid-row:3;padding-bottom:10px}
+ .table-donors .activity-caption{display:inline-block;width:37px}
+ .table-donors :is(.last-pdf,.last-email) small{margin-top:0;max-width:none}
 }
-@media(max-width:760px){
+@media(max-width:960px){
  .mailbox .activity-caption{display:block;color:var(--muted);font-size:.75rem;font-weight:550;margin-bottom:2px}
- .mailbox tbody tr td.last-pdf{grid-column:2;grid-row:3}
- .mailbox tbody tr td.last-email{grid-column:3;grid-row:3}
+ .mailbox tbody tr td.last-pdf{grid-column:2;grid-row:3;padding:0}
+ .mailbox tbody tr td.last-email{grid-column:3;grid-row:3;padding:0}
+ .mailbox td.mail-status .tag{white-space:normal;max-width:100%}
  .staff-workspace .mailbox tbody tr td.last-pdf{grid-column:1}
  .staff-workspace .mailbox tbody tr td.last-email{grid-column:2}
  .mailbox tbody tr td:nth-child(2){width:100%;max-width:none}
+}
+@media(max-width:400px){
+ .mailbox .record-actions .icon-btn{width:32px}
+ .mailbox .record-actions .link{margin-left:0;font-size:.75rem}
+ .mailbox td.mail-status .tag,.mailbox td.last-pdf,.mailbox td.last-email{font-size:.74rem}
 }
 
 .tx-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0;container-type:inline-size}

@@ -63,6 +63,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #accounts dialog .mail-disclosure{color:#515875;font-size:.86rem;line-height:1.45;margin:0}
 #sign-out{width:auto}
 #picker .lead h1:focus{outline:none}
+.choices{grid-template-columns:repeat(auto-fit,minmax(min(100%,375px),1fr))}
 .choices .name{overflow-wrap:anywhere}
 .choices[aria-busy=true]{opacity:.7;cursor:progress}
 .choices[aria-busy=true] a{pointer-events:none}
@@ -87,8 +88,11 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #org-status{background:#e6f7ef;color:#106449;padding:11px 15px;margin-top:18px;border-radius:10px;font-size:.94rem;overflow-wrap:anywhere}
 .org-card{gap:0;border-radius:15px;background:#fff;border:1px solid var(--rule);overflow:hidden;box-shadow:0 3px 14px #211b4905}
 .org-card:hover,.org-card:focus-within{border-color:#b29ffd}
-.org-card a{flex:1;min-width:0;height:100%;padding:22px 16px;gap:12px;border:0;border-radius:0}
+.org-card a{flex:1;min-width:0;height:100%;padding:20px 12px;gap:12px;border:0;border-radius:0}
 .org-card a:focus-visible{outline-offset:-3px}
+.org-card .badge{width:60px;height:48px;background:transparent}
+.org-card .badge img{display:block;width:100%;height:100%;object-fit:contain}
+.org-card .badge .i{width:42px;height:42px;padding:9px;border-radius:12px;background:#efebff}
 .org-card .name,#org-history .name{min-width:0;overflow-wrap:anywhere}
 .org-card a:hover{background:#faf9ff}
 .org-role{display:block;color:#6546ba;font-weight:500;font-size:.8rem;line-height:1.4;margin-top:3px}
@@ -123,8 +127,10 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
     #org-action button{width:100%}
 }
 @media(max-width:410px){
-    .org-card:has(.org-team) .badge{display:none}
-    .org-card:has(.org-team) a{padding-left:16px}
+    .org-card:has(.org-team){flex-wrap:wrap;justify-content:flex-end}
+    .org-card:has(.org-team) a{flex-basis:100%;height:auto;border-bottom:1px solid var(--rule);padding:14px}
+    .org-card:has(.org-team) a>.i{display:block}
+    .org-card:has(.org-team) button{margin-block:3px}
 }
 
 #outgoing-mail{border:1px solid var(--rule);border-radius:17px;box-shadow:0 20px 75px #19143038;width:min(500px,94%);max-height:92dvh;padding:clamp(18px,5vw,26px);color:inherit}
