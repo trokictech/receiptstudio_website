@@ -899,33 +899,38 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             const address = wrap(opts.company_address, org_width, 9);
             let row_end = block(heading, logo_end, 46, 11, 15, "B", ink);
             row_end = block(address, logo_end, row_end, 9, 12, "R", blue);
+            const label = "Charitable Registration No.";
+            const registration = single(opts.registration) || "—";
+            const label_width = measure(label, 9, "B") + 5;
+            const inline = label_width + measure(registration, 9, "B") <= org_width;
+            row_end += 2;
+            text(label, logo_end, row_end, 9, "B", blue);
+            if (inline) text(registration, logo_end + label_width, row_end, 9, "B", accent);
+            else {
+                for (const line of wrap(registration, org_width, 9, "B")) {
+                    row_end += 12;
+                    text(line, logo_end, row_end, 9, "B", accent);
+                }
+            }
             for (const [label, value, baseline, font, fill] of [
                 ["Website", opts.website, 46, "B", accent],
                 ["Contact email", opts.contact_email, 61, "R", blue],
                 ["Phone", opts.phone, 75, "R", blue]
             ]) text(value, right, baseline, fit(single(value), 136, 9, font, label), font, fill, "right");
-            y = Math.max(102, row_end + 9);
+            y = Math.max(107, row_end + 17);
             box(left, y, span, 1, rule);
             box(left, y, 46, 2, accent);
-            y += 31;
-            if (opts.official) text(official_title, left, y, 20, "B");
-            else {
-                text("Draft donation receipt", left, y, 20, "B");
-                text("NOT VALID FOR INCOME TAX PURPOSES", right, y - 1, 9, "B", accent, "right");
-            }
-            const label = "Charitable Registration No.";
-            const registration = single(opts.registration) || "—";
-            const value_x = left + 10 + measure(label, 9.5, "B") + 6;
+            y += 37;
             const reserved = Math.max(110, Math.min(serial_width, measure(rx_number, 12, "B")));
-            const value_size = fit(registration, right - reserved - value_x - 28, 10.5, "B", "Registration");
-            box(left, y + 11, value_x - left + measure(registration, value_size, "B") + 10, 25, faint);
-            box(left, y + 11, 3, 25, accent);
-            text(label, left + 10, y + 27, 9.5, "B", blue);
-            text(registration, value_x, y + 27, value_size, "B", accent);
-            text("RECEIPT NUMBER", right, y + 18, 8, "B", muted, "right");
-            serial(y + 34, 12);
-            if (opts.replaces_number) replacement(y + 45);
-            y += opts.replaces_number ? 89 : 57;
+            if (opts.official) text(official_title, left, y, fit(official_title, span - reserved - 16, 14, "B", "Title"), "B");
+            else {
+                text("Draft donation receipt", left, y - 5, 14, "B");
+                text("NOT VALID FOR INCOME TAX PURPOSES", left, y + 10, 9, "B", accent);
+            }
+            text("RECEIPT NUMBER", right, y - 10, 8, "B", muted, "right");
+            serial(y + 6, 12);
+            if (opts.replaces_number) replacement(y + 22);
+            y += opts.replaces_number ? 72 : 38;
             text("DONOR", left, y, 8, "B", muted);
             const names = wrap(donor.qb_name, 264, 13, "B");
             const lines = wrap(donor.address, 264, 10);
@@ -976,7 +981,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const continued_top = 82 + continued_name.length * 13 + (opts.replaces_number ? 35 : 0);
         function continuation() {
             new_page();
-            text("Donation details", left, 52, 16, "B");
+            text("Donation details", left, 52, 14, "B");
             serial(52, 11);
             const label = opts.official ? "Tax year " + tax_year : "DRAFT  /  FOR REVIEW ONLY";
             text(label, right, 72, 9, "B", opts.official ? muted : accent, "right");
