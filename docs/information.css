@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{font:16px/1.6 Inter,"Segoe UI",Arial,sans-serif;color:#1e2237;--accent:#5737c6;--rule:#e3e4ef;--muted:#525b74}
+:root{font:16px/1.6 Manrope,"Segoe UI",Arial,sans-serif;color:#1e2237;--accent:#5737c6;--rule:#e3e4ef;--muted:#525b74}
 body{margin:0;background:#fff}
 a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
 a:hover{color:#361b9c}

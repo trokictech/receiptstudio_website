@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{font:16px/1.5 Inter,"Segoe UI",Arial,sans-serif;color:#1e2237;background:#f7f8fc;--accent:#6142d9;--rule:#e2e5ee}
+:root{font:16px/1.5 Manrope,"Segoe UI",Arial,sans-serif;color:#1e2237;background:#f7f8fc;--accent:#6142d9;--rule:#e2e5ee}
 body,h1,h2,p,fieldset{margin:0}
 header{background:white;border-bottom:1px solid var(--rule)}
 .top,.identity,.option,.badge,.brand,summary{display:flex;align-items:center;gap:11px}
@@ -22,7 +22,7 @@ p,small{color:#626a80;font-size:.93rem;overflow-wrap:anywhere}
 h1+p{margin-top:5px}
 form>small{font-size:.85rem;margin-top:-13px}
 label,legend{display:grid;gap:6px;font-size:.91rem;font-weight:600}
-input,button{font:inherit}
+input,button,select,textarea{font:inherit}
 input:not([type=checkbox]),button{width:100%;padding:10px 13px;border-radius:9px;border:1px solid #dce0e9;min-height:43px;background:white;color:#1e2237}
 input:not([type=checkbox]){font-size:1rem;font-weight:400}
 button,summary,.option,input[type=checkbox]{cursor:pointer}
