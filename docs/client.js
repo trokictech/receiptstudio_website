@@ -838,6 +838,7 @@ async function open_site_mail(user,call) {
     });
     function unmount(){
         if(mounted) {
+            mounted.dispatchEvent(new Event("studio-close"));
             mounted.remove();
             mounted=null;
         }
@@ -917,7 +918,7 @@ async function open_site_mail(user,call) {
         if(!response.ok) {
             const result=await response.json().catch(()=>({}));
             if(response.status===401 && session===current){logout(invalid);throw Error(invalid);}
-            throw Error(typeof result.error==="string"?result.error:"Unable to complete this action. Check your account and try again.");
+            throw Object.assign(Error(typeof result.error==="string"?result.error:"Unable to complete this action. Check your account and try again."),{status:response.status});
         }
         if(file) {
             const pdf=await response.blob();

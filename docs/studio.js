@@ -1144,7 +1144,258 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
 }
 
 ;
-/* Draft data stays local. Issue and send using the signed-in organization's register. */
+/* Include only working donations and the report summary. Credentials,
+   templates, PDF bytes and the original upload stay out of this document. */
+function draft_document(state,org,currency,assignments) {
+    if(state.sample)throw Error("Sample data cannot be saved to your account.");
+    const {data,source,fiscal_start,fiscal_end,start_number,issue_date,working_rows}=state;
+    return {
+        format:1,org,currency,source,fiscal_start,fiscal_end,start_number,issue_date,
+        report:{
+            total:data.imported_total??data.rows.reduce((sum,row)=>sum+row.amount,0),
+            count:data.imported_count??data.rows.length,
+            years:data.imported_years??[...new Set(data.rows.map(r=>r.date.slice(0,4)))],
+            summary_rows:data.summary_rows,report_total:data.report_total,issues:data.issues
+        },
+        rows:working_rows.map(r=>[r.line,r.date,r.qb_name,r.tx_number,r.purpose,r.amount,r.email,r.address]),
+        addresses:[...state.addresses],emails:[...state.emails],overrides:[...state.overrides],
+        numbers:assignments,finalized:[...state.finalized],repeat_reviews:[...state.repeat_reviews],
+        draft_exports:[...state.draft_exports],
+        view:{tab:state.tab,page:state.page,size:state.page_size,filter:state.filter,search:state.search,
+            sort:state.sort_key,direction:state.direction}
+    };
+}
+
+/* Treat saved JSON as untrusted input. Rebuild the donor list, totals and
+   review flags from the validated lines, never from cached markup. */
+function decode_draft(doc,org,currency) {
+    const check=ok=>{if(!ok)throw Error("This saved draft could not be opened. Its contents have been preserved.");};
+    const string=v=>typeof v==="string"&&!v.includes("\0");
+    const positive=n=>Number.isSafeInteger(n)&&n>0;
+    const number=v=>string(v)&&/^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$/.test(v);
+    const {tax_year,_valid_date}=globalThis.ns_donations;
+    check(doc?.format===1&&doc.org===org&&string(doc.source)&&string(doc.currency)&&/^[A-Z]{3}$/.test(doc.currency));
+    if(doc.currency!==currency)throw Error("This draft uses "+doc.currency+". Ask an Admin to restore that currency in Receipt settings, then retry.");
+    const {source,fiscal_start,fiscal_end,start_number,issue_date,report,view}=doc;
+    check(string(fiscal_start)&&string(fiscal_end)&&positive(start_number)&&start_number<=999999999);
+    tax_year(fiscal_start,fiscal_end);
+    check(string(issue_date)&&_valid_date(issue_date));
+    check(report&&positive(report.count)&&Number.isSafeInteger(report.total)&&Array.isArray(report.years)&&
+        report.years.every(y=>string(y)&&/^\d{4}$/.test(y))&&Number.isSafeInteger(report.summary_rows)&&
+        (report.report_total===null||Number.isSafeInteger(report.report_total))&&Array.isArray(report.issues)&&
+        report.issues.every(i=>i&&positive(i.line)&&string(i.message)));
+    check(Array.isArray(doc.rows)&&doc.rows.length>0);
+    const ids=new Set(),names=new Set();
+    let absolute=0;
+    const working_rows=doc.rows.map(row=>{
+        check(Array.isArray(row)&&row.length===8);
+        const [line,date,qb_name,tx_number,purpose,amount,email,address]=row;
+        check(positive(line)&&!ids.has(line)&&string(date)&&_valid_date(date)&&string(qb_name)&&qb_name.trim()&&
+            string(tx_number)&&string(purpose)&&Number.isSafeInteger(amount)&&string(email)&&string(address));
+        absolute+=Math.abs(amount);
+        check(Number.isSafeInteger(absolute));
+        ids.add(line);names.add(qb_name);
+        return {line,date,qb_name,tx_number,purpose,amount,email,address};
+    });
+    const pairs=(entries,valid=string,donors=true)=>{
+        check(Array.isArray(entries)&&entries.every(pair=>Array.isArray(pair)&&pair.length===2&&
+            string(pair[0])&&(!donors||names.has(pair[0]))&&valid(pair[1])));
+        const map=new Map(entries);
+        check(map.size===entries.length);
+        return map;
+    };
+    const numbers=pairs(doc.numbers,number),finalized=pairs(doc.finalized,number);
+    check(new Set([...numbers.values()].map(v=>v.toUpperCase())).size===numbers.size);
+    check([...finalized].every(([name,n])=>numbers.get(name)===n));
+    check(view&&[0,1,2].includes(view.tab)&&[10,25,50,100].includes(view.size)&&positive(view.page)&&
+        string(view.search)&&[1,-1].includes(view.direction));
+    const keys=view.tab===1?["","date","tx_number","qb_name","purpose","amount"]:
+        ["","qb_name","rx_number","count","total","status","last_pdf_at","last_email_at"];
+    const filters=view.tab===1?["all","repeats","nonpositive"]:["all","repeats","nonpositive","address","number",
+        ...(view.tab===0?["ready","review","email"]:[])];
+    check(keys.includes(view.sort)&&filters.includes(view.filter));
+    return {
+        data:{rows:working_rows,issues:report.issues,summary_rows:report.summary_rows,report_total:report.report_total,
+            imported_count:report.count,imported_total:report.total,imported_years:report.years,currency},
+        source,fiscal_start,fiscal_end,start_number,issue_date,working_rows,sample:false,finalized,numbers,
+        addresses:pairs(doc.addresses),emails:pairs(doc.emails),overrides:pairs(doc.overrides,number),
+        repeat_reviews:pairs(doc.repeat_reviews),draft_exports:pairs(doc.draft_exports,v=>string(v)&&Number.isFinite(Date.parse(v)),false),
+        tab:view.tab,sort_key:view.sort,direction:view.direction,page:view.page,page_size:view.size,filter:view.filter,
+        search:view.search,selected:new Set()
+    };
+}
+if(typeof module!=="undefined"&&module.exports)module.exports={draft_document,decode_draft};
+
+;
+/* Keep one serial writer for the signed-in organization. Only the current
+   request and the most recent pending snapshot need to stay in memory. */
+function create_draft_store(api,notify) {
+    "use strict";
+    const max_content=3000000, max_bytes=128*1024*1024;
+    const max_binary=(max_content-4)/4*3;
+    const too_large="This draft is too large to save. Keep this tab open and reduce the report size.";
+    const inaccessible="Could not open the saved draft. Try again before importing or making changes.";
+    const conflict="This draft changed in another tab or on another device. Your changes have not overwritten it.";
+    let revision=null, loaded=false, loading=false, active=null, pending=null, running=null, failure=null;
+
+    /* Limit the output during decompression, before allocating a complete
+       document. Do the same during compression for a large report. */
+    async function collect(stream,limit) {
+        const reader=stream.getReader(), parts=[];
+        let size=0;
+        try {
+            for(;;){
+                const {value,done}=await reader.read();
+                if(done)break;
+                size+=value.byteLength;
+                if(size>limit){
+                    await reader.cancel();
+                    throw new RangeError();
+                }
+                parts.push(value);
+            }
+        }finally{reader.releaseLock();}
+        const bytes=new Uint8Array(size);
+        let offset=0;
+        for(const part of parts){bytes.set(part,offset);offset+=part.byteLength;}
+        return bytes;
+    }
+    async function encode(raw) {
+        if(raw.length>max_bytes)throw new RangeError();
+        let bytes=new TextEncoder().encode(raw), prefix="js1:";
+        if(bytes.length>max_bytes)throw new RangeError();
+        if(typeof CompressionStream==="function" && typeof DecompressionStream==="function"){
+            const stream=new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
+            bytes=await collect(stream,max_binary);
+            prefix="gz1:";
+        }
+        if(bytes.length>max_binary)throw new RangeError();
+        let binary="";
+        for(let i=0;i<bytes.length;i+=16384)
+            binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
+        return prefix+btoa(binary);
+    }
+    async function decode(content) {
+        if(typeof content!=="string"||content.length<8||content.length>max_content||
+            content.length%4||!/^(gz1|js1):/.test(content))throw Error(inaccessible);
+        const encoded=content.slice(4), binary=atob(encoded);
+        if(btoa(binary)!==encoded)throw Error(inaccessible);
+        let bytes=new Uint8Array(binary.length);
+        for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
+        if(content.startsWith("gz1:")){
+            const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+            bytes=await collect(stream,max_bytes);
+        }
+        const result=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+        if(!result||typeof result!=="object"||Array.isArray(result))throw Error(inaccessible);
+        return result;
+    }
+    const timestamp=value=>typeof value==="string"&&Number.isFinite(Date.parse(value));
+    const dirty=()=>!!(active||pending);
+    async function read(){
+        if(loading||dirty())throw Error("Finish the current draft operation first.");
+        loading=true;
+        loaded=false;
+        notify("loading");
+        try {
+            const row=await api("draftRead");
+            if(row.revision===null){
+                if(row.updated_at!==null||row.content!==null)throw Error(inaccessible);
+            }else if(typeof row.revision!=="string"||!row.revision||!timestamp(row.updated_at))
+                throw Error(inaccessible);
+            const payload=row.content===null?null:await decode(row.content);
+            revision=row.revision;
+            loaded=true;
+            failure=null;
+            if(payload)notify("saved",row.updated_at);
+            else notify("empty");
+            return payload;
+        }catch{
+            failure=Error(inaccessible);
+            notify("failed",failure.message);
+            throw failure;
+        }finally{loading=false;}
+    }
+    async function drain(){
+        try {
+            while(dirty()){
+                if(!active){
+                    const item=pending;
+                    const body={revision,change_id:crypto.randomUUID()};
+                    if(item.clear)body.confirm=true;
+                    else {
+                        if(!item.raw)throw Error();
+                        try{body.content=await encode(item.raw);}
+                        catch(error){if(item!==pending)continue;throw error;}
+                        if(item!==pending)continue;
+                    }
+                    active={path:item.clear?"draftClear":"draftSave",body};
+                    pending=null;
+                }
+                /* A lost response can mean the server already committed.
+                   Retry with the identical change ID, content and revision. */
+                const reply=await api(active.path,active.body);
+                if(reply.revision!==active.body.change_id||!timestamp(reply.updated_at))throw Error();
+                revision=reply.revision;
+                const cleared=active.path==="draftClear";
+                active=null;
+                if(!pending){
+                    if(cleared)notify("empty");
+                    else notify("saved",reply.updated_at);
+                }
+            }
+        }catch(error){
+            const stale=error?.status===409;
+            const message=stale?conflict:error instanceof RangeError?too_large:
+                active?.path==="draftClear"?"Could not confirm the draft was cleared. Keep this tab open and retry.":
+                "Could not save your draft. Keep this tab open and retry.";
+            failure=Object.assign(Error(message),{status:error?.status});
+            notify(stale?"conflict":"failed",message);
+        }finally{running=null;}
+    }
+    function start(){
+        if(!running&&dirty()&&!failure){
+            running=Promise.resolve().then(drain);
+            notify("saving");
+        }
+    }
+    function require_read(){
+        if(!loaded)throw failure||Error(inaccessible);
+    }
+    function queue(payload){
+        require_read();
+        let raw;
+        try{
+            if(payload&&typeof payload==="object"&&!Array.isArray(payload))raw=JSON.stringify(payload);
+        }catch{raw=null;}
+        pending={raw};
+        if(!active)failure=null;
+        start();
+    }
+    async function flush(){
+        require_read();
+        while(running)await running;
+        if(failure)throw failure;
+    }
+    async function retry(){
+        require_read();
+        if(failure?.status===409)throw failure;
+        failure=null;
+        start();
+        await flush();
+    }
+    async function clear(){
+        require_read();
+        if(failure?.status===409)throw failure;
+        pending=active?.path==="draftClear"?null:{clear:true};
+        await retry();
+    }
+    return {read,queue,clear,flush,dirty,retry};
+}
+if(typeof module!=="undefined"&&module.exports)module.exports={create_draft_store};
+
+;
+/* Keep each cloud draft separate from the organization's issued register. */
 function mount_studio(session_data,cloud) {
     "use strict";
     const { parse_csv, decode_csv, _get_donors_active, filename, tax_year } = ns_donations;
@@ -1162,6 +1413,7 @@ function mount_studio(session_data,cloud) {
     const admin=cloud?session_data.admin===true&&(!role||role==="admin"):session_data.admin;
     const treasurer=!!cloud&&role==="treasurer";
     const staff=!!cloud&&!admin&&!treasurer;
+    const synced=!!cloud&&!staff&&session_data.draft_sync===true;
     if(!cloud)window.addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
     const defaults=(saved=profile)=>({number_template:ns_donations.default_template,number_start:1,...saved,currency:ns_donations.normalize_currency(saved.currency),issue_date:today()});
     const labels = ["Donation receipts", "Transactions", "Review"];
@@ -1229,6 +1481,7 @@ function mount_studio(session_data,cloud) {
         const now=new Date().toISOString();
         for(const d of items)draft_exports.set(draft_key(d),now);
         show_activity();
+        save_cloud();
     }
     function note_archive(row,key,when=new Date().toISOString()){
         row[key]=when;
@@ -1359,12 +1612,141 @@ function mount_studio(session_data,cloud) {
             addresses,emails,overrides,finalized,draft_exports,repeat_reviews,tab,selected,sort_key,direction,page,page_size,filter,
             search:$("search").value,issue_date:opts.issue_date};
     }
-    function restore(state){
+    function restore(state,recompute=false){
         ({data,source,sample,fiscal_start,fiscal_end,start_number,working_rows,donors,all_lines,
             addresses,emails,overrides,finalized,draft_exports,repeat_reviews,tab,selected,sort_key,direction,page,page_size,filter}=state);
         $("search").value=state.search;
         opts.issue_date=state.issue_date;
+        if(recompute)rebuild();
         render();
+    }
+    let store=null, sync_ready=false, sync_state="", sync_message="", last_view="", clearing=false;
+    const view_key=()=>JSON.stringify([tab,page,page_size,filter,sort_key,direction,$("search").value]);
+    function sync_notice(state,details=""){
+        if(!synced||!root.isConnected)return;
+        sync_state=state;
+        const status=$("sync-status"), alert=$("sync-alert");
+        const saved=state==="saved", failed=state==="failed"||state==="conflict";
+        sync_message=failed?details:"";
+        status.dataset.state=state;
+        status.textContent=saved?"Draft saved":state==="saving"?(clearing?"Clearing…":"Saving draft…"):
+            state==="loading"?"Opening draft…":failed?(!sync_ready?"Draft unavailable":"Draft not saved"):"";
+        status.title=saved?"Saved to your account · "+time_format.format(new Date(details)):"";
+        status.hidden=state==="empty"||saved&&sample;
+        alert.hidden=!failed;
+        $("sync-reason").textContent=sync_message;
+        $("sync-retry").textContent=state==="conflict"?"Load saved draft":"Retry";
+    }
+    function save_cloud(){
+        if(!synced||!sync_ready||sample||!data||clearing||!root.isConnected)return;
+        const assignments=donors.map(d=>[d.qb_name,d.rx_number]);
+        store.queue(draft_document(snapshot(),org,opts.currency,assignments));
+        last_view=view_key();
+    }
+    async function read_cloud(){
+        const previous=snapshot(), parked=saved_batch;
+        let opening=true, saved_at;
+        const candidate=create_draft_store(api,(state,details)=>{
+            if(opening&&state==="saved")saved_at=details;
+            else sync_notice(state,details);
+        });
+        const retrying=store?.dirty();
+        busy=true;
+        try{
+            const saved=await candidate.read();
+            if(!root.isConnected)return;
+            let next;
+            if(saved){
+                next=decode_draft(saved,org,opts.currency);
+                await refresh_numbers();
+                /* Never silently renumber the draft around newly issued
+                   receipts. The register decides which numbers are used. */
+                for(const [name,number] of next.numbers){
+                    const row=archived.get(serial(number));
+                    if(row&&row.qb_name===name&&row.currency===opts.currency&&
+                       row.tax_year===tax_year(next.fiscal_start,next.fiscal_end))
+                        next.finalized.set(name,number);
+                    if(!next.finalized.has(name))next.overrides.set(name,number);
+                }
+                for(const number of next.finalized.values())
+                    if(!issued.has(serial(number)))throw Error("Check the issued register before reopening this draft.");
+                if(!root.isConnected)return;
+            }
+            saved_batch=null;
+            if(next)restore(next,true);
+            else load();
+            store=candidate;
+            opening=false;
+            sync_ready=true;
+            clearing=false;
+            last_view=view_key();
+            if(next){
+                sync_notice("saved",saved_at);
+                message("Draft restored · "+source);
+            }
+        }catch(err){
+            if(root.isConnected){
+                saved_batch=parked;
+                restore(previous);
+                sync_notice(retrying?"conflict":"failed",retrying?"Could not reopen the saved draft. Your edits are still in this tab.":
+                    (err.message||"Could not open your draft. Retry before importing."));
+            }
+        }finally{busy=false;}
+    }
+    function init_sync(){
+        const status=document.createElement("span");
+        status.id="sync-status";
+        status.setAttribute("role","status");
+        $("operator").before(status);
+        const alert=document.createElement("div");
+        alert.id="sync-alert";
+        alert.className="callout warning";
+        alert.hidden=true;
+        alert.innerHTML=svg("CircleAlert")+'<span role="alert" id="sync-reason"></span><button type="button" class="link" id="sync-retry" data-action="sync-retry">Retry</button>';
+        root.querySelector(".titlebar").after(alert);
+        root.querySelector("footer span").innerHTML=svg("LockKeyhole")+"Private drafts sync across devices. Final receipts are archived.";
+        const protect=event=>{
+            if(store?.dirty()||busy&&data&&!sample){
+                event.preventDefault();
+                event.returnValue="";
+            }
+        };
+        window.addEventListener("beforeunload",protect);
+        root.addEventListener("studio-close",()=>window.removeEventListener("beforeunload",protect),{once:true});
+        read_cloud().then(()=>{if(root.isConnected&&admin&&!opts.registration)settings();});
+    }
+    async function retry_cloud(){
+        if(!sync_ready||sync_state==="conflict"){
+            if(store?.dirty()&&!confirm("Load the saved version from your account? Unsaved changes in this tab will be discarded."))return;
+            await read_cloud();
+            return;
+        }
+        busy=true;
+        try{
+            await store.retry();
+            if(clearing){clearing=false;load();}
+        }finally{busy=false;}
+    }
+    async function leave_workspace(){
+        if(!synced)return !real_batch()||confirm("Leave this organization? Your imported draft and edits will be cleared. Issued receipts stay in the register.");
+        if(!sync_ready)return true;
+        busy=true;
+        try{
+            if(!sample&&data&&last_view!==view_key()&&!clearing)save_cloud();
+            await store.flush();
+            return true;
+        }catch{
+            return confirm("Your latest changes are not saved. Leave without saving them? Cancel to keep working in this tab.");
+        }finally{busy=false;}
+    }
+    async function clear_workspace(){
+        if(synced){
+            busy=clearing=true;
+            try{await store.clear();}
+            finally{busy=false;}
+            clearing=false;
+        }
+        dialog.close();load();message("Draft cleared. Issued receipts are unchanged.");
     }
     function load(parsed=null,name="",is_sample=false) {
         const previous=snapshot(), parked=saved_batch;
@@ -1372,7 +1754,9 @@ function mount_studio(session_data,cloud) {
         const fe=parsed?parsed.last_date.slice(0,4)+"-12-31":today().slice(0,4)+"-12-31";
         tax_year(fs,fe);
         try {
-            sample=!!parsed&&(is_sample||has_sample_rows(parsed));
+            const opening_sample=!!parsed&&(is_sample||has_sample_rows(parsed));
+            if(synced&&opening_sample&&!sample&&data&&last_view!==view_key())save_cloud();
+            sample=opening_sample;
             saved_batch=sample?(previous.sample?parked:previous.data?previous:null):null;
             data=parsed; source=name; working_rows=parsed?.rows??[];
             fiscal_start=fs; fiscal_end=fe; start_number=opts.number_start;
@@ -1430,6 +1814,7 @@ function mount_studio(session_data,cloud) {
         import_button.classList.toggle("primary",empty);
         import_button.classList.toggle("outline",!empty);
         sample_switch.setAttribute("aria-checked",String(sample));
+        if(synced&&sync_state==="saved")$("sync-status").hidden=sample;
         if(empty)return start_screen();
         root.querySelector(".utilities").append(import_button);
         const need = donors.filter(for_review).length;
@@ -1549,10 +1934,11 @@ function mount_studio(session_data,cloud) {
     function import_dialog(book=false) {
         draft = { book };
         const lead = book?"Use the exact QuickBooks name for each donor. Fill in a copy of the template and import it here. Blank addresses leave existing entries unchanged.":
+            synced?"Preview the CSV here. Importing saves the donor details and transactions to your private draft for this organization. Sign in on any device to continue. No receipts are issued or emailed.":
             "Choose a QuickBooks report or a CSV with matching columns. Importing won’t issue receipts or send email. Drafts stay in this tab until you reload, sign out or switch organizations.";
         modal(book?"Import donor addresses":"Import donations",
             `<p>${lead}</p>${file_area(book?"Choose address list":"Choose donation CSV")}
-            <div class="spread links">${button(book?"book-csv":"sample-csv",book?"Download address template":"Download sample CSV","Download","link")}<span class="subtle">${svg("LockKeyhole")} Local processing</span></div>
+            <div class="spread links">${button(book?"book-csv":"sample-csv",book?"Download address template":"Download sample CSV","Download","link")}<span class="subtle">${svg("LockKeyhole")} ${synced?"Private draft":"Local processing"}</span></div>
             ${book?"":`<details class="csv-guide"><summary>Expected columns</summary>
                 <div class="csv-columns">
                     <div><strong>Required</strong>
@@ -1582,7 +1968,7 @@ function mount_studio(session_data,cloud) {
             return callout("This file contains sample addresses. It will open in Sample data mode for draft PDFs only. Your real draft will stay in this tab.");
         const warning=current?
             `<div class="callout warning">${svg("TriangleAlert")}<div><strong>Replace the current draft?</strong>
-            <p>Importing replaces <b>${h(current.source)}</b> and its edits, including any address updates. The files won’t be combined.</p>
+            <p>Importing replaces <b>${h(current.source)}</b> and its edits${synced?" across your devices":""}, including any address updates. The files won’t be combined.</p>
             ${incoming?checkbox("confirm-replace","Replace my current draft and discard its edits."):""}</div></div>`:
             `<p>${sample?"Importing your report turns off Sample data. ":""}Each CSV opens as a new draft. Imports don’t merge.</p>`;
         return warning+`<p>Issued receipts and email history stay in the register. Receipt Studio checks for duplicate receipt numbers. Check the register yourself for gifts already on a receipt.</p>`;
@@ -1683,15 +2069,16 @@ function mount_studio(session_data,cloud) {
             for(const [key,address] of incoming.matches) addresses.set(key,address);
             selected.clear(); rebuild(); render();
         }
+        save_cloud();
         dialog.close();
         message(incoming.book?"Addresses updated for this draft":sample?"Sample data loaded. Drafts only.":"Draft imported. No receipts issued or emailed.");
         if(!incoming.book && data.issues.length) report();
     }
     function report() {
-        const total=sum(data.rows,"amount");
-        const details=[["Donation lines",data.rows.length],["Report rows skipped",data.summary_rows],
+        const total=data.imported_total??sum(data.rows,"amount");
+        const details=[["Donation lines",data.imported_count??data.rows.length],["Report rows skipped",data.summary_rows],
             ["Organization currency",opts.currency],["Imported total",money(total)],["QuickBooks total",data.report_total===null?"Not provided":money(data.report_total)],
-            ["After session edits",money(sum(working_rows,"amount"))],["Current period",money(sum(donors,"total"))],["Lines with a match",donors.reduce((n,d)=>n+d.duplicates.length,0)],
+            ["After edits",money(sum(working_rows,"amount"))],["Current period",money(sum(donors,"total"))],["Lines with a match",donors.reduce((n,d)=>n+d.duplicates.length,0)],
             ["Donors without valid email",donors.filter(d=>d.no_email).length]];
         modal("Import report",`<div class="panel stack"><strong>${h(source)}</strong>${details.map(([l,v])=>`<div class="spread note">${l}<b>${v}</b></div>`).join("")}</div>
         ${data.issues.length?callout("Correct the source file and import it again before final export. Drafts use only the accepted rows.","warning")+data.issues.slice(0,30).map(i=>`<p><b>Line ${i.line}</b> · ${h(i.message)}</p>`).join(""):tag(true,"No import issues")}
@@ -1699,14 +2086,14 @@ function mount_studio(session_data,cloud) {
         (data.issues.length?button("issues","All issues","FileDown"):"")+button("close","Done","","btn primary"));
     }
     function period() {
-        const years = [...new Set(data.rows.map(row=>row.date.slice(0,4)))].sort();
+        const years = [...new Set(data.imported_years??data.rows.map(row=>row.date.slice(0,4)))].sort();
         modal("Receipt period",`<div class="links">${years.slice(-8).map(y=>`<button class="btn" data-action="year" data-year="${y}">${y}</button>`).join("")}</div>
         <div class="grid">${field("start","Start date",fiscal_start,"date")}${field("end","End date",fiscal_end,"date")}</div>
-        ${treasurer?field("issue_date","Issue date for this session",opts.issue_date,"date"):""}
+        ${treasurer?field("issue_date","Issue date",opts.issue_date,"date"):""}
         ${field("start-no","Starting number",start_number,"number",'min="1" max="999999999" step="1" aria-describedby="sequence-help"')}
         <div class="spread number-sample"><span class="subtle">Next automatic receipt number</span><b id="sequence-example" aria-live="polite"></b></div>
         <p id="sequence-help">This is the lowest number to use for this batch. Keep the default (${h(opts.number_start)}) unless you need to continue from another system. For example, after 42, enter 43. Receipt Studio skips issued and cancelled numbers.</p>
-        <p>Numbers follow donors in alphabetical order. Changing the dates or starting number resets manual numbers. Your edits stay in this tab.</p>`,save_buttons("apply-period","Apply period","Check"));
+        <p>Numbers follow donors in alphabetical order. Changing the dates or starting number resets manual numbers. Your transaction edits stay in the draft.</p>`,save_buttons("apply-period","Apply period","Check"));
         for(const id of ["start","end","start-no"])$(id).oninput=sequence_example;
         sequence_example();
     }
@@ -1737,6 +2124,7 @@ function mount_studio(session_data,cloud) {
             fiscal_start=fs; fiscal_end=fe; start_number=n; overrides.clear();
             rebuild(); navigate(tab);
         }else if(issued.size!==prior_count){rebuild();render();}
+        save_cloud();
         dialog.close();
     }
     async function api(path,body,as_file=false) {
@@ -1920,7 +2308,7 @@ function mount_studio(session_data,cloud) {
             <p>${cloud?"Manage the sender under Outgoing email on the organization list.":"Configure the SMTP account on the server."}</p></div></details>`:
             callout("An administrator manages the template, signature and email text.");
         modal("Receipt settings",`<div class="panel"><b>${h(opts.company)}</b><p>${status}</p></div>
-        ${field("issue_date","Issue date for this session",opts.issue_date,"date")}
+        ${field("issue_date","Issue date",opts.issue_date,"date")}
         ${extra}`,save_buttons("save-settings","Save settings","Check"),"detail");
         if(admin){
             read_email=edit_email();
@@ -1995,6 +2383,7 @@ function mount_studio(session_data,cloud) {
             }
         }
         opts.issue_date=issue_date;
+        save_cloud();
         if(settings_return!==null) export_dialog(settings_return);
         else {dialog.close();message("Receipt settings updated");}
     }
@@ -2120,6 +2509,7 @@ function mount_studio(session_data,cloud) {
                 emails.set(donor.qb_name,donor.email);
                 save_review(donor);
                 selected.clear();rebuild();render();
+                save_cloud();
             }
             show_activity();
             download(content,filename(donor),"application/pdf");
@@ -2321,7 +2711,7 @@ function mount_studio(session_data,cloud) {
         ${area("address","Donor mailing address (optional)",d.address)}
         ${replacing?field("replacement-date","Replacement issue date",date,"date"):""}
         <div id="transactions"></div>
-        <span class="subtle">${replacing?"The original remains active until you confirm and issue the replacement.":"Edits apply to this session. The QuickBooks file stays unchanged."}</span>`,
+        <span class="subtle">${replacing?"The original remains active until you confirm and issue the replacement.":synced&&!sample?"Save changes to update your private draft on all devices. The QuickBooks file stays unchanged.":"Edits apply to this session. The QuickBooks file stays unchanged."}</span>`,
         button("preview","Preview PDF","Eye")+(replacing?button("review-replacement","Review replacement","ChevronRight","btn primary"):
         button("single","Export","Download")+button("save-detail","Save changes","Check","btn primary")),"detail donor-editor");
         let current;
@@ -2363,6 +2753,7 @@ function mount_studio(session_data,cloud) {
         overrides.set(d.qb_name,d.rx_number);
         save_review(d);
         selected.clear(); rebuild(); render();
+        save_cloud();
         return donors[d.id];
     }
     function replacement_opts(){
@@ -2429,6 +2820,7 @@ function mount_studio(session_data,cloud) {
         $("progress").scrollIntoView({block:"nearest"});
         try {
             if(official) {
+                if(synced){save_cloud();await store.flush();}
                 $("progress-text").textContent="Issuing and archiving "+count(items.length,"receipt")+"…";
                 const progress=$("progress").querySelector("progress");
                 if(!cloud) progress.removeAttribute("value");
@@ -2477,25 +2869,27 @@ function mount_studio(session_data,cloud) {
             if(official && finalized.size){
                 for(const d of donors)overrides.set(d.qb_name,d.rx_number);
                 selected.clear();rebuild();render();
+                save_cloud();
             }
         }
     }
     function help() {
         modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts before issuing the same gifts again.</p></div>
-        <div><h3>Try sample data</h3><p>Turn Sample data on to practice with fictional donations. Turn it off to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Refreshing the page or signing out clears drafts.</p></div>
+        <div><h3>Try sample data</h3><p>Turn Sample data on to practice with fictional donations. Turn it off to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Sample edits stay in this tab.</p></div>
+        ${synced?"<div><h3>Continue on another device</h3><p>Each account has one private draft per organization. Choose Save changes after editing a donor. Wait for Draft saved, then sign in with the same email and open this organization. Clearing or replacing a draft applies across devices. Sample data is never saved.</p></div>":""}
         <div><h3>Check the period and totals</h3><p>Use the calendar to choose inclusive dates and a starting number. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
-        <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update this session’s totals. Use Review to import addresses in bulk. You can issue with matching lines or a blank donor address. Ready refers to app checks only.</p>
+        <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update your draft’s totals. Use Review to import addresses in bulk. You can issue with matching lines or a blank donor address. Ready refers to app checks only.</p>
         <p>Each repeated line counts toward the total. Choose <b>Mark as reviewed</b> and save your changes to clear the warning in this draft. Choose <b>Undo</b> to restore it. If the matching lines change, the warning returns.</p></div>
-        <div><h3>Last PDF and last email</h3><p>Last PDF shows the most recent export or download. Draft dates stay in this tab. Previewing alone leaves the date unchanged. Last email shows when the outgoing server last accepted the receipt. Dates use your local time.</p>
+        <div><h3>Last PDF and last email</h3><p>Last PDF shows the most recent export or download. Previewing alone leaves the date unchanged. Last email shows when the outgoing server last accepted the receipt. Dates use your local time.</p>
         <p>Prior means another active receipt matched the donor name, tax year and currency. Check that receipt in Issued before issuing again.</p></div>
         <div><h3>Correct a receipt</h3><p>Open Issued and select a number to review its saved transactions. Choose Reissue to prepare a replacement with a fresh number. Confirming it cancels the original and keeps both records. Email is a separate step.</p></div>
         <div><h3>Export a batch</h3><p>Export includes selected donors or all matching donors across pages. In Transactions, export includes all lines for each matching donor in the period. The log records the file and number for each PDF.</p></div>
-        ${callout("Drafts stay in this browser. Finalizing sends the selected donor records to the server, which archives the PDFs. Open Delivery to review the recipient and message before sending. Only cash gifts without an advantage are supported.")}`,
+        ${callout("Finalizing archives the selected receipts on the server. Open Delivery to review the recipient and message before sending. Only cash gifts without an advantage are supported.")}`,
         button("sample-csv","Sample CSV","Download")+button("close","Done","","btn primary"));
     }
     function reset() {
         if(sample) return download(studio_assets.sample,"sample.csv");
-        modal("Clear this draft?",`<p>This removes <b>${h(source)}</b> and its edits from this tab. Your original file, issued receipts, email history and organization settings stay unchanged.</p>`,save_buttons("clear-session","Clear draft","Trash2"));
+        modal("Clear this draft?",`<p>This removes <b>${h(source)}</b> and its edits from ${synced?"your account on all devices":"this tab"}. Your original file, issued receipts, email history and organization settings stay unchanged.</p>`,save_buttons("clear-session","Clear draft","Trash2"));
     }
     dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
     dialog.addEventListener("close",()=>{if(!dialog.open){++modal_id; draft=null; settings_return=null;dialog.replaceChildren();}});
@@ -2515,7 +2909,7 @@ function mount_studio(session_data,cloud) {
     root.addEventListener("click",async e=>{
         if(cloud && e.target.closest("a.identity,#workspace")){
             e.preventDefault();
-            if(!busy && (staff||!real_batch()||confirm("Switch organizations? Your imported draft and edits will be cleared. Issued receipts stay in the register."))) cloud.choose();
+            if(!busy && (staff||await leave_workspace()))cloud.choose();
             return;
         }
         if(busy || e.target.closest("input,select,textarea,label")) return;
@@ -2524,9 +2918,13 @@ function mount_studio(session_data,cloud) {
         if(staff&&!register_actions.has(action))return;
         if(treasurer&&["settings","save-settings","export-settings"].includes(action))return;
         try {
+            if(synced&&(!sync_ready||clearing)&&!["logout","sync-retry","clear-session","close","help","settings","save-settings","delivery","back-delivery","record","get-pdf","view-email"].includes(action)){
+                throw Error(sync_message||"Wait for your saved draft to open.");
+            }
             switch(action) {
+                case "sync-retry": await retry_cloud();break;
                 case "logout": {
-                    if(real_batch()&&!confirm("Sign out and discard your draft and edits? Issued receipts will stay in the register."))return;
+                    if(!staff&&!await leave_workspace())return;
                     if(cloud)return cloud.logout();
                     const res=await fetch("/logout",{method:"POST",headers:{"Content-Type":"application/json","X-Studio":"1"},body:"{}"});
                     if(res.ok)location.replace("/");else throw Error("Sign out failed.");
@@ -2583,7 +2981,7 @@ function mount_studio(session_data,cloud) {
                     download(log(entries,"Preview"),"log_receipts.csv");break;
                 }
                 case "reset": reset();break;
-                case "clear-session": dialog.close();load();message("Draft cleared. Issued receipts are unchanged.");break;
+                case "clear-session": await clear_workspace();break;
                 case "help": help();break;
                 case "close": dialog.close();break;
             }
@@ -2601,6 +2999,7 @@ function mount_studio(session_data,cloud) {
     sample_switch.innerHTML='<span aria-hidden="true"></span>Sample data';
     $("title").after(sample_switch);
     load();
-    if(cloud&&admin&&!opts.registration)settings();
+    if(synced)init_sync();
+    else if(cloud&&admin&&!opts.registration)settings();
 }
 if(globalThis.session_data)mount_studio(globalThis.session_data);

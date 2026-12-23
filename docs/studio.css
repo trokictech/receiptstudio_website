@@ -243,6 +243,15 @@ progress{accent-color:var(--accent);width:100%}
 .identity,.workspace-bar a{color:var(--ink);text-decoration:none}
 .workspace-bar a{color:var(--violet);font-weight:600;overflow-wrap:anywhere}
 .workspace-bar a:hover{text-decoration:underline}
+.workspace-bar .actions #sync-status{display:inline-flex;align-items:center;gap:6px;font-size:.79rem;white-space:nowrap}
+#sync-status::before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+#sync-status[data-state=saved]{color:var(--good)}
+#sync-status[data-state=loading],#sync-status[data-state=saving]{color:var(--accent)}
+#sync-status[data-state=failed],#sync-status[data-state=conflict]{color:var(--warn)}
+#sync-alert{margin:0 0 18px;align-items:center;flex-wrap:wrap}
+#sync-reason{flex:1 1 240px}
+#sync-alert .link{min-height:30px}
+@media(max-width:840px){.workspace-bar:has(#sync-status){flex-wrap:wrap}.workspace-bar:has(#sync-status) .actions{flex-wrap:wrap;justify-content:space-between}.workspace-bar:has(#sync-status) #operator{display:none}}
 .workspace-bar+.titlebar{margin-top:21px}
 .identity img{max-height:44px;object-fit:contain;width:64px}
 .mailbox{width:min(1010px,96vw)}
