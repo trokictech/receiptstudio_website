@@ -1044,7 +1044,8 @@ function mount_studio(session_data,cloud) {
     let opts = defaults(), data, source, sample, fiscal_start, fiscal_end, start_number, donors, all_lines;
     let tab = 0, sort_key = "", direction = 1, page = 1, page_size = 10, filter = "all", visible = [];
     let selected = new Set(), addresses = new Map(), emails = new Map(), overrides = new Map(), reviewed = new Set();
-    const issued = new Set(), finalized = new Map();
+    const issued = new Set();
+    let finalized = new Map();
     let working_rows;
     const serial = number => number.toUpperCase();
     function remember(numbers){
@@ -1155,18 +1156,72 @@ function mount_studio(session_data,cloud) {
         });
         all_lines.sort((a,b)=>a.line-b.line);
     }
-    function load(parsed,name,is_sample=false) {
-        const fs = parsed.first_date.slice(0,4)+"-01-01", fe = parsed.last_date.slice(0,4)+"-12-31";
+    /* Keep one real draft in memory while the user explores sample data.
+       Issued numbers and organization settings belong to the workspace. */
+    let saved_batch=null;
+    const real_batch=()=>sample?saved_batch:data?{source}:null;
+    const has_sample_rows=parsed=>parsed.rows.some(r=>r.email.toLowerCase().endsWith(".demo@example.com"));
+    function snapshot(){
+        return {data,source,sample,fiscal_start,fiscal_end,start_number,working_rows,donors,all_lines,
+            addresses,emails,overrides,reviewed,finalized,tab,selected,sort_key,direction,page,page_size,filter,
+            search:$("search").value,issue_date:opts.issue_date};
+    }
+    function restore(state){
+        ({data,source,sample,fiscal_start,fiscal_end,start_number,working_rows,donors,all_lines,
+            addresses,emails,overrides,reviewed,finalized,tab,selected,sort_key,direction,page,page_size,filter}=state);
+        $("search").value=state.search;
+        opts.issue_date=state.issue_date;
+        render();
+    }
+    function load(parsed=null,name="",is_sample=false) {
+        const previous=snapshot(), parked=saved_batch;
+        const fs=parsed?parsed.first_date.slice(0,4)+"-01-01":today().slice(0,4)+"-01-01";
+        const fe=parsed?parsed.last_date.slice(0,4)+"-12-31":today().slice(0,4)+"-12-31";
         tax_year(fs,fe);
-        data = parsed;
-        working_rows=parsed.rows;
-        finalized.clear();
-        source = name;
-        sample = is_sample || parsed.rows.some(r=>r.email.endsWith(".demo@example.com"));
-        fiscal_start = fs; fiscal_end = fe; start_number = opts.number_start;
-        addresses.clear(); emails.clear(); overrides.clear(); reviewed.clear();
-        rebuild();
-        navigate(0);
+        try {
+            sample=!!parsed&&(is_sample||has_sample_rows(parsed));
+            saved_batch=sample?(previous.sample?parked:previous.data?previous:null):null;
+            data=parsed; source=name; working_rows=parsed?.rows??[];
+            fiscal_start=fs; fiscal_end=fe; start_number=opts.number_start;
+            if(sample||!parsed)opts.issue_date=today();
+            else if(previous.sample)opts.issue_date=parked?.issue_date??today();
+            addresses=new Map(); emails=new Map(); overrides=new Map(); reviewed=new Set();
+            finalized=new Map(); selected=new Set(); donors=[]; all_lines=[];
+            if(parsed)rebuild();
+            navigate(0);
+        } catch(err) {
+            saved_batch=parked;
+            restore(previous);
+            throw err;
+        }
+    }
+    function leave_sample(){
+        if(!sample)return;
+        if(saved_batch){
+            const previous=saved_batch;
+            saved_batch=null;
+            restore(previous);
+        }else load();
+    }
+    function toggle_sample(){
+        if(sample)leave_sample();
+        else load(parse_csv(studio_assets.sample),"sample.csv",true);
+    }
+    function start_screen(){
+        $("nav").innerHTML=`<button data-action="tab" data-tab="0" aria-current="page">${svg("ReceiptText")}Receipts</button>
+            <button data-action="delivery" aria-label="Issued receipts and email delivery">${svg("Archive")}Issued &amp; delivery</button>`;
+        $("title").textContent=labels[0];
+        $("stats").innerHTML=`<div class="import-intro">
+            <h2>Start with a donation report</h2>
+            <p>Import a QuickBooks CSV to review donations and prepare receipts. To try it first, turn on Sample data.</p>
+            <div class="links" id="import-start"></div></div>`;
+        $("import-start").append(import_button);
+        $("import-start").insertAdjacentHTML("beforeend",button("sample-csv","Download sample CSV","Download","link"));
+        $("notice").innerHTML=`<div class="archive-intro card"><span class="archive-icon">${svg("Archive")}</span>
+            <div><h3>Previously issued receipts</h3><p>Look up a donor, download a PDF or check delivery history. Importing a file leaves these receipts unchanged.</p></div>
+            ${button("delivery","Open register","ChevronRight")}</div>`;
+        for(const id of ["source","table","filters","selection","pages"])$(id)?.replaceChildren();
+        visible=[];
     }
     function navigate(index) {
         tab = index;
@@ -1175,11 +1230,20 @@ function mount_studio(session_data,cloud) {
         render();
     }
     function render() {
+        const empty=!data;
+        root.querySelector(".hero").classList.toggle("start-hero",empty);
+        $("ledger").hidden=$("period").hidden=$("export").hidden=$("reset").hidden=empty;
+        root.querySelector(".utilities .vline").hidden=empty;
+        import_button.classList.toggle("primary",empty);
+        import_button.classList.toggle("outline",!empty);
+        sample_switch.setAttribute("aria-checked",String(sample));
+        if(empty)return start_screen();
+        root.querySelector(".utilities").append(import_button);
         const need = donors.filter(d=>d.flags.length).length;
         $("nav").innerHTML = [["Receipts","ReceiptText"],["Transactions","Rows3"],["Review","ListChecks"]].map(([name,icon],i)=>
             `<button data-action="tab" data-tab="${i}" ${tab===i?'aria-current="page"':""}>${svg(icon)}${name}${i===2 && need+data.issues.length?`<span class="count">${need+data.issues.length}</span>`:""}</button>`).join("");
         $("nav").insertAdjacentHTML("beforeend",`<button data-action="delivery" aria-label="Issued receipts and email delivery">${svg("Archive")}Issued<span class="nav-extra"> &amp; delivery</span></button>`);
-        $("source").innerHTML = sample?`<span class="tag sample">${svg("FlaskConical")}Sample data</span>`:
+        $("source").innerHTML = sample?`<span class="tag sample">${svg("FlaskConical")}Drafts only</span>`:
             `<button class="tag file" data-action="report" title="View import report">${svg("FileSpreadsheet")}<span>${h(source)}</span></button>`;
         $("title").textContent = labels[tab];
         const full = fiscal_start.endsWith("01-01") && fiscal_end.endsWith("12-31");
@@ -1191,7 +1255,10 @@ function mount_studio(session_data,cloud) {
             ["To review",need.toLocaleString(),"CircleAlert"]
         ].map(([label,value,icon],i)=>`<div class="stat"><div class="stat-label">${svg(icon)}${label}</div><div class="metric">${value}${i===0?"<small>CAD</small>":""}</div></div>`).join("");
         $("notice").innerHTML = data.issues.length ? `<div class="callout warning">${svg("TriangleAlert")}<div>${count(data.issues.length,"import issue")} · Final export is paused. ${button("report","Inspect source rows","","link")}</div></div>`:"";
-        $("reset").textContent = sample ? "Download sample CSV" : "Clear session";
+        if(sample)$("notice").insertAdjacentHTML("afterbegin",callout(saved_batch?
+            "You’re viewing sample donations. Turn off Sample data to return to your imported draft and edits.":
+            "These donations are for practice. Turn off Sample data or import your CSV to start a real draft."));
+        $("reset").textContent = sample ? "Download sample CSV" : "Clear draft";
         $("search").placeholder = tab===1?"Search donors, numbers or purposes":"Search donors or receipt numbers";
         const list = tab===1?[["all","All lines"],["repeats","Repeated lines"],["nonpositive","Non-positive"]]:
             [...(tab===0?[["all","All statuses"],["ready","Ready"],["review","Needs review"],["email","Email issue"]]:[["all","All issues"]]),["address","Missing address"],["repeats","Repeated lines"],["nonpositive","Non-positive"],["number","No transaction no."]];
@@ -1282,24 +1349,37 @@ function mount_studio(session_data,cloud) {
     function import_dialog(book=false) {
         draft = { book };
         const lead = book?"Use the exact QuickBooks name for each donor. Fill in a copy of the template and import it here. Blank addresses leave existing entries unchanged.":
-            "Choose the QuickBooks transaction report. Donor headings and subtotals are excluded from donations.";
-        modal(book?"Import donor addresses":"Import QuickBooks CSV",
-            `<p>${lead}</p>${file_area(book?"Choose address list":"Choose QuickBooks export")}
+            "Choose a QuickBooks report or a CSV with matching columns. Importing won’t issue receipts or send email. Drafts stay in this tab until you reload, sign out or switch organizations.";
+        modal(book?"Import donor addresses":"Import donations",
+            `<p>${lead}</p>${file_area(book?"Choose address list":"Choose donation CSV")}
             <div class="spread links">${button(book?"book-csv":"sample-csv",book?"Download address template":"Download sample CSV","Download","link")}<span class="subtle">${svg("LockKeyhole")} Local processing</span></div>
             ${book?"":`<details><summary>Expected columns</summary><p>Date, Num, Name, Name E-Mail, Memo, Amount, Alt. Description. An optional Address column supplies the donor’s mailing address. Use YYYY-MM-DD dates and CAD amounts.</p></details>`}
-            ${!book && !sample?callout("Importing replaces this session’s records and edits. Save your log first if needed.","warning"):""}`,
+            ${book?"":`<div class="import-scope" id="import-scope">${import_scope()}</div>`}`,
             save_buttons("apply-import",book?"Apply addresses":"Import data","FileSpreadsheet"));
-        document.querySelector('[data-action="apply-import"]').disabled=true;
+        dialog.querySelector('[data-action="apply-import"]').disabled=true;
         const drop=$("drop");
         drop.ondragover=e=>{e.preventDefault(); drop.classList.add("drag");};
         drop.ondragleave=()=>drop.classList.remove("drag");
         drop.ondrop=e=>{e.preventDefault();drop.classList.remove("drag");read_file(e.dataTransfer.files[0]).catch(error);};
         $("csv").onchange=e=>read_file(e.target.files[0]).catch(error);
     }
+    function import_scope(incoming=null){
+        const current=real_batch();
+        if(incoming&&has_sample_rows(incoming))
+            return callout("This file contains sample addresses. It will open in Sample data mode for draft PDFs only. Your real draft will stay in this tab.");
+        const warning=current?
+            `<div class="callout warning">${svg("TriangleAlert")}<div><strong>Replace the current draft?</strong>
+            <p>Importing replaces <b>${h(current.source)}</b> and its edits, including any address updates. The files won’t be combined.</p>
+            ${incoming?checkbox("confirm-replace","Replace my current draft and discard its edits."):""}</div></div>`:
+            `<p>${sample?"Importing your report turns off Sample data. ":""}Each CSV opens as a new draft. Imports don’t merge.</p>`;
+        return warning+`<p>Issued receipts and email history stay in the register. Receipt Studio checks for duplicate receipt numbers. Check the register yourself for gifts already on a receipt.</p>`;
+    }
     async function read_file(file) {
         if(!file) return;
         const token = ++modal_id, book = draft.book;
-        const apply=document.querySelector('[data-action="apply-import"]');
+        const apply=dialog.querySelector('[data-action="apply-import"]');
+        draft={book};
+        if(!book)$("import-scope").innerHTML=import_scope();
         apply.disabled=true;
         $("error").textContent="";
         $("file-result").hidden=true;
@@ -1322,21 +1402,42 @@ function mount_studio(session_data,cloud) {
         }
         $("file-result").innerHTML=`<div class="panel"><strong>${h(file.name)}</strong><p>${h(summary)}</p></div>`;
         $("file-result").hidden=false;
-        apply.disabled=false;
+        if(!book)$("import-scope").innerHTML=import_scope(draft.parsed);
+        const confirm=$("confirm-replace");
+        if(confirm){
+            confirm.onchange=()=>apply.disabled=!confirm.checked;
+            apply.innerHTML=svg("FileSpreadsheet")+"Replace draft";
+            $("import-scope").scrollIntoView({block:"nearest"});
+            confirm.closest("label").scrollIntoView({block:"nearest"});
+        }else{
+            apply.disabled=false;
+            if(!book)apply.innerHTML=svg("FileSpreadsheet")+(has_sample_rows(draft.parsed)?"Open sample":"Import data");
+        }
     }
     async function apply_import() {
         const token=modal_id, incoming=draft;
-        if(!draft.book){
-            await refresh_numbers();
-            if(!dialog.open||token!==modal_id||incoming!==draft)return;
-        }
-        if(draft.book) {
-            for(const [key,address] of draft.matches) addresses.set(key,address);
+        if(!incoming.book){
+            if(!incoming.parsed)return;
+            const demo=has_sample_rows(incoming.parsed);
+            const replacing=!demo&&real_batch();
+            if(replacing&&!$("confirm-replace")?.checked)throw Error("Confirm draft replacement first.");
+            const apply=dialog.querySelector('[data-action="apply-import"]');
+            apply.disabled=true;
+            try{
+                if(!demo)await refresh_numbers();
+                if(!dialog.open||token!==modal_id||incoming!==draft)return;
+                if(replacing&&!$("confirm-replace")?.checked)return;
+                load(incoming.parsed,incoming.name,demo);
+            } finally {
+                if(dialog.open&&incoming===draft)apply.disabled=!!replacing&&!$("confirm-replace")?.checked;
+            }
+        }else{
+            for(const [key,address] of incoming.matches) addresses.set(key,address);
             selected.clear(); rebuild(); render();
-        } else load(draft.parsed,draft.name);
+        }
         dialog.close();
-        message(draft.book?"Addresses updated for this session":"QuickBooks report imported");
-        if(!draft.book && data.issues.length) report();
+        message(incoming.book?"Addresses updated for this draft":sample?"Sample data loaded. Drafts only.":"Draft imported. No receipts issued or emailed.");
+        if(!incoming.book && data.issues.length) report();
     }
     function report() {
         const total=sum(data.rows,"amount");
@@ -1609,11 +1710,11 @@ function mount_studio(session_data,cloud) {
             if(!sign&&removals.has($("signature")))patch.remove_signature=true;
             if(!logo&&removals.has($("logo-file")))patch.remove_logo=true;
             if(Object.keys(patch).some(k=>opts[k]!==patch[k])) {
-                if(renumber&&!sample)await refresh_numbers();
+                if(renumber&&data&&!sample)await refresh_numbers();
                 if(!dialog.open || token!==modal_id)return;
                 const saved=await api("profile",patch);
                 opts=defaults(saved);
-                if(renumber){
+                if(renumber&&data){
                     start_number=opts.number_start;
                     overrides.clear();
                     rebuild();
@@ -2006,8 +2107,8 @@ function mount_studio(session_data,cloud) {
           <label class="checkline"><input type="radio" name="mode" id="draft-mode" checked>Draft PDFs for review</label>
           <label class="checkline"><input type="radio" name="mode" id="final" ${block?"disabled":""}>Final receipts for cash gifts without an advantage</label>
           ${block?callout(block):""}
-          <div id="confirm" class="stack" hidden>${checkbox("valid","I verified the donor details, gift eligibility, authorized signature and unused receipt numbers against our records.")}
-          <p>Final PDFs and donor details will be saved to this organization’s register. Open Issued to review emails separately. The PDFs contain a signature image and have no document encryption or digital signature.</p></div>
+          <div id="confirm" class="stack" hidden>${checkbox("valid","I verified the donor details, gift eligibility, signature and receipt numbers. I checked that these gifts haven’t already been receipted.")}
+          <p>Issuing saves the PDFs and donor details in the register. No email is sent until you confirm it under Issued. The PDFs contain a signature image and have no document encryption or digital signature.</p></div>
           <div class="links">${treasurer?button("period","Receipt period","CalendarDays","link"):button("export-settings","Receipt settings","Settings","link")}${!sample && missing?button("review-tab","Review donors","ListChecks","link"):""}</div>
           <div hidden id="progress"><progress max="${items.length}" value="0"></progress><p id="progress-text" role="status"></p></div>`,
           save_buttons("generate",many?"Download ZIP":"Download PDF","Download"));
@@ -2015,6 +2116,7 @@ function mount_studio(session_data,cloud) {
     }
     async function generate() {
         const {items}=draft, official=$("final").checked && !$("final").disabled;
+        if(official&&sample)throw Error("Sample data can only produce draft PDFs.");
         if(official && !$("valid").checked) throw Error("Confirm the details before creating final receipts.");
         const settings=get_opts(official);
         const prefix=official?"":"DRAFT_", zip=items.length>1?new JSZip():null;
@@ -2076,7 +2178,8 @@ function mount_studio(session_data,cloud) {
         }
     }
     function help() {
-        modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to replace the fictional sample. The original seven-column export works as is. An extra Address column can supply mailing addresses.</p></div>
+        modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts before issuing the same gifts again.</p></div>
+        <div><h3>Try sample data</h3><p>Turn Sample data on to practice with fictional donations. Turn it off to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Refreshing the page or signing out clears drafts.</p></div>
         <div><h3>Check the period and totals</h3><p>Use the calendar to choose inclusive dates and the first receipt sequence. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
         <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update this session’s totals. Review lets you import addresses in bulk. Ready refers to donor data checks only.</p></div>
         <div><h3>Correct a receipt</h3><p>Open Issued and select a number to review its saved transactions. Choose Reissue to prepare a replacement with a fresh number. Confirming it cancels the original and keeps both records. Email is a separate step.</p></div>
@@ -2086,7 +2189,7 @@ function mount_studio(session_data,cloud) {
     }
     function reset() {
         if(sample) return download(studio_assets.sample,"sample.csv");
-        modal("Clear this session?",`<p>This clears the imported file and draft edits. Archived receipts, delivery history and organization settings will remain.</p>`,save_buttons("clear-session","Clear session","Trash2"));
+        modal("Clear this draft?",`<p>This removes <b>${h(source)}</b> and its edits from this tab. Your original file, issued receipts, email history and organization settings stay unchanged.</p>`,save_buttons("clear-session","Clear draft","Trash2"));
     }
     dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
     dialog.addEventListener("close",()=>{if(!dialog.open){++modal_id; draft=null; settings_return=null;dialog.replaceChildren();}});
@@ -2106,7 +2209,7 @@ function mount_studio(session_data,cloud) {
     root.addEventListener("click",async e=>{
         if(cloud && e.target.closest("a.identity,#workspace")){
             e.preventDefault();
-            if(!busy && (staff||sample||confirm("Switch organizations? This will clear the imported file and unsaved edits."))) cloud.choose();
+            if(!busy && (staff||!real_batch()||confirm("Switch organizations? Your imported draft and edits will be cleared. Issued receipts stay in the register."))) cloud.choose();
             return;
         }
         if(busy || e.target.closest("input,select,textarea,label")) return;
@@ -2117,12 +2220,14 @@ function mount_studio(session_data,cloud) {
         try {
             switch(action) {
                 case "logout": {
+                    if(real_batch()&&!confirm("Sign out and discard your draft and edits? Issued receipts will stay in the register."))return;
                     if(cloud)return cloud.logout();
                     const res=await fetch("/logout",{method:"POST",headers:{"Content-Type":"application/json","X-Studio":"1"},body:"{}"});
                     if(res.ok)location.replace("/");else throw Error("Sign out failed.");
                     break;
                 }
-                case "delivery": delivery_batch="";await delivery();break;
+                case "toggle-sample": toggle_sample();break;
+                case "delivery": leave_sample();delivery_batch="";await delivery();break;
                 case "back-delivery": await delivery(false);break;
                 case "record": await view_record(receipt_row(b));break;
                 case "reissue": await view_record(receipt_row(b),true);break;
@@ -2155,9 +2260,9 @@ function mount_studio(session_data,cloud) {
                 case "period": period();break;
                 case "year": $("start").value=b.dataset.year+"-01-01";$("end").value=b.dataset.year+"-12-31";break;
                 case "apply-period": await apply_period();break;
-                case "settings": settings();break;
+                case "settings": leave_sample();settings();break;
                 case "save-settings": await save_settings();break;
-                case "export-settings": settings(draft.items);break;
+                case "export-settings": if(sample){leave_sample();settings();}else settings(draft.items);break;
                 case "detail": await detail(Number(tr.dataset.donor));break;
                 case "next-number": await suggest_number();break;
                 case "preview": await preview();break;
@@ -2172,7 +2277,7 @@ function mount_studio(session_data,cloud) {
                     download(log(entries,"Preview"),"log_receipts.csv");break;
                 }
                 case "reset": reset();break;
-                case "clear-session": if(cloud){dialog.close();load(parse_csv(studio_assets.sample),"sample.csv",true);}else window.location.reload();break;
+                case "clear-session": dialog.close();load();message("Draft cleared. Issued receipts are unchanged.");break;
                 case "help": help();break;
                 case "close": dialog.close();break;
             }
@@ -2181,7 +2286,15 @@ function mount_studio(session_data,cloud) {
     show_brand();
     if(staff)return staff_home();
     if(treasurer)root.querySelector('[data-action="settings"]').remove();
-    load(parse_csv(studio_assets.sample),"sample.csv",true);
+    const import_button=root.querySelector('[data-action="import"]');
+    const sample_switch=document.createElement("button");
+    sample_switch.type="button";
+    sample_switch.className="sample-switch";
+    sample_switch.dataset.action="toggle-sample";
+    sample_switch.setAttribute("role","switch");
+    sample_switch.innerHTML='<span aria-hidden="true"></span>Sample data';
+    $("title").after(sample_switch);
+    load();
     if(cloud&&admin&&!opts.registration)settings();
 }
 if(globalThis.session_data)mount_studio(globalThis.session_data);

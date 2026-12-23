@@ -131,7 +131,7 @@ async function open_outgoing(org,user,call,choose) {
     status.hidden=true;
     if(configured) {
         current.hidden=false;
-        current.querySelector("strong").textContent=existing.name+(existing.host?" SMTP":"")+" connected. Delivery "+(settings.enabled?"on.":"off.");
+        current.querySelector("strong").textContent=existing.name+(existing.host?" SMTP":"")+" connected. Donor emails "+(settings.enabled?"on.":"paused.");
         current.querySelector("p").textContent=sender;
         confirm.querySelector("strong").textContent=sender;
         test_row.hidden=!(user.account&&sender&&settings.revision>0);
@@ -175,6 +175,11 @@ async function open_outgoing(org,user,call,choose) {
         submit.hidden=submit.disabled=!can_save;
         submit.textContent=manual.open&&password.value?"Verify and save":"Save settings";
         enabled.disabled=!manual.open&&pending_setup.length===2&&!configured;
+        const changed=configured&&enabled.checked!==settings.enabled;
+        form.querySelector("#outgoing-policy").textContent=enabled.checked?
+            (changed?"Save to allow sending. ":"")+"Nothing is sent automatically. Admins and Treasurers review recipients and confirm delivery under Issued. Staff can resend a previously sent receipt to its saved address.":
+            (changed?"Save to pause sending and resending. ":"Sending and resending are paused. ")+
+            "You can still issue and download PDFs, and test a connected mailbox. Invitations and password resets are unaffected.";
         test.disabled=!can_test();
         test_row.querySelector("small").hidden=!test.disabled;
     }
@@ -296,8 +301,8 @@ async function open_outgoing(org,user,call,choose) {
         } finally {password.value="";}
         if(!active())return;
         close();
-        await choose(removing?"Sender disconnected for "+org.name+". Delivery is off.":
-            "Email settings saved for "+org.name+". Delivery is "+(saved.enabled?"enabled.":"off."));
+        await choose(removing?"Sender disconnected for "+org.name+". Donor emails are paused.":
+            "Email settings saved for "+org.name+". "+(saved.enabled?"You can send receipts after confirmation.":"Donor emails are paused."));
     }
     from.focus();
 }

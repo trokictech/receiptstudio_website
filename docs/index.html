@@ -8,11 +8,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src https://fxrhwesiggmdlfirtgjn.supabase.co; frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'">
 <title>Receipt Studio</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="accounts.css?v=treasurer-1" id="account-style">
-<link rel="stylesheet" href="studio.css?v=treasurer-1" id="studio-style" media="not all">
+<link rel="stylesheet" href="accounts.css?v=drafts-1" id="account-style">
+<link rel="stylesheet" href="studio.css?v=drafts-1" id="studio-style" media="not all">
 <script defer src="config.js"></script>
-<script defer src="studio.js?v=treasurer-1"></script>
-<script defer src="client.js?v=treasurer-1"></script>
+<script defer src="studio.js?v=drafts-1"></script>
+<script defer src="client.js?v=drafts-1"></script>
 </head>
 <body>
 <div id="accounts">
@@ -76,8 +76,8 @@
           <input name="from" type="email" maxlength="254" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="receipts@example.org" required>
         </label>
         <div class="outgoing-delivery">
-          <label class="option"><input name="enabled" type="checkbox" aria-describedby="outgoing-policy">Enable receipt emails</label>
-          <p id="outgoing-policy">Treasurers and Admins confirm first deliveries. Staff can resend one previously sent receipt to its saved address. You can test a saved sender while delivery is off.</p>
+          <label class="option"><input name="enabled" type="checkbox" aria-describedby="outgoing-policy">Allow sending receipts to donors</label>
+          <p id="outgoing-policy" aria-live="polite"></p>
         </div>
         <p class="mail-disclosure">Google verifies the sender address and lets Receipt Studio send confirmed receipts. The app cannot read your inbox. <a href="/privacy/#google" target="_blank" rel="noopener noreferrer">Google data and privacy</a></p>
         <div class="outgoing-services">
