@@ -2161,6 +2161,7 @@ function mount_studio(session_data,cloud) {
         }finally{busy=false;}
     }
     async function clear_workspace(){
+        if(!data||sample||!dialog.open||!dialog.querySelector('[data-action="clear-session"]'))return;
         if(synced){
             busy=clearing=true;
             try{await store.clear();}
@@ -2210,7 +2211,7 @@ function mount_studio(session_data,cloud) {
         $("title").textContent=labels[0];
         $("stats").innerHTML=`<div class="import-intro">
             <h2>Start with a donation report</h2>
-            <p>Import a QuickBooks CSV to review donations and prepare receipts. To try it first, turn on Sample data.</p>
+            <p>Import a QuickBooks CSV to review donations and prepare receipts. To try sample data, select the flask beside Help.</p>
             <div class="links" id="import-start"></div></div>`;
         $("import-start").append(import_button);
         $("import-start").insertAdjacentHTML("beforeend",button("sample-csv","Download sample CSV","Download","link"));
@@ -2247,6 +2248,7 @@ function mount_studio(session_data,cloud) {
         import_button.classList.toggle("primary",empty);
         import_button.classList.toggle("outline",!empty);
         sample_switch.setAttribute("aria-checked",String(sample));
+        sample_switch.title=sample?(saved_batch?"Exit sample data and return to your draft":"Exit sample data"):"Try sample data";
         if(synced&&sync_state==="saved")$("sync-status").hidden=sample;
         if(empty)return start_screen();
         root.querySelector(".utilities").append(import_button);
@@ -2254,8 +2256,9 @@ function mount_studio(session_data,cloud) {
         $("nav").innerHTML = [["Receipts","ReceiptText"],["Transactions","Rows3"],["Review","ListChecks"]].map(([name,icon],i)=>
             `<button data-action="tab" data-tab="${i}" ${tab===i?'aria-current="page"':""}>${svg(icon)}${name}${i===2 && need+data.issues.length?`<span class="count">${need+data.issues.length}</span>`:""}</button>`).join("");
         $("nav").insertAdjacentHTML("beforeend",`<button data-action="delivery" aria-label="Issued receipts and email delivery">${svg("Archive")}Issued<span class="nav-extra"> &amp; delivery</span></button>`);
-        $("source").innerHTML = sample?`<span class="tag sample">${svg("FlaskConical")}Drafts only</span>`:
-            `<button class="tag file" data-action="report" title="View import report">${svg("FileSpreadsheet")}<span>${h(source)}</span></button>`;
+        $("source").innerHTML = sample?`<span class="tag sample">${svg("FlaskConical")}Sample data · Drafts only</span>`:
+            `<button class="tag file" data-action="report" title="View import report · ${h(source)}">${svg("FileSpreadsheet")}<span>${h(source)}</span></button>
+            <button type="button" class="icon-btn remove-draft" data-action="reset" aria-haspopup="dialog" aria-label="Remove imported CSV and clear draft" title="Remove imported CSV and clear draft">${svg("Trash2")}</button>`;
         $("title").textContent = labels[tab];
         render_years();
         $("receipt-dates").textContent=date_range(fiscal_start,fiscal_end);
@@ -2268,8 +2271,9 @@ function mount_studio(session_data,cloud) {
         ].map(([label,value,icon],i)=>`<div class="stat"><div class="stat-label">${svg(icon)}${label}</div><div class="metric">${value}${i===0?"<small>"+opts.currency+"</small>":""}</div></div>`).join("");
         $("notice").innerHTML = data.issues.length ? `<div class="callout warning">${svg("TriangleAlert")}<div>${count(data.issues.length,"import issue")} · Final export is paused. ${button("report","Inspect source rows","","link")}</div></div>`:"";
         if(sample)$("notice").insertAdjacentHTML("afterbegin",callout(saved_batch?
-            "You’re viewing sample donations. Turn off Sample data to return to your imported draft and edits.":
-            "These donations are for practice. Turn off Sample data or import your CSV to start a real draft."));
+            "Select the highlighted flask to return to your draft. Your imported donations and edits are unchanged.":
+            "These donations are for practice. Select the highlighted flask to exit or import your own CSV."));
+        $("reset").dataset.action=sample?"sample-csv":"reset";
         $("reset").textContent = sample ? "Download sample CSV" : "Clear draft";
         $("search").placeholder = tab===1?"Search donors, numbers or purposes":"Search donors or receipt numbers";
         const list = tab===1?[["all","All lines"],["repeats","Repeated lines"],["nonpositive","Non-positive"]]:
@@ -3523,7 +3527,8 @@ function mount_studio(session_data,cloud) {
     }
     function help() {
         modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts to avoid issuing a second receipt for the same donation.</p></div>
-        <div><h3>Try sample data</h3><p>Turn Sample data on to practice with fictional donations. Turn it off to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Sample edits stay in this tab.</p></div>
+        <div><h3>Clear an import</h3><p>Select the trash can beside the CSV filename or choose Clear draft below the table. Confirm to clear your draft for every receipt year in this organization. Your original CSV and issued receipts stay intact.</p></div>
+        <div><h3>Try sample data</h3><p>Select the flask beside Help to practice with fictional donations. Select it again to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Sample edits stay in this tab.</p></div>
         ${synced?"<div><h3>Continue on another device</h3><p>Each account has one private draft per organization. Choose Save changes after editing a donor. Wait for Draft saved, then sign in with the same email and open this organization. Clearing or replacing a draft applies across devices. Sample data is never saved.</p></div>":""}
         <div><h3>Check the period and totals</h3><p>The year menu above the table lists the years in your import. Select one to update the date range and totals. Earlier years found only in the register appear under Issued receipts. Opening one keeps your draft in place. An Admin sets the annual start and numbering in Receipt settings. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
         <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update your draft’s totals. Use Review to import addresses in bulk. You can issue with matching lines or a blank donor address. Ready refers to app checks only.</p>
@@ -3537,8 +3542,14 @@ function mount_studio(session_data,cloud) {
         button("sample-csv","Sample CSV","Download")+button("close","Done","","btn primary"));
     }
     function reset() {
-        if(sample) return download(studio_assets.sample,"sample.csv");
-        modal("Clear this draft?",`<p>This removes <b>${h(source)}</b> and its edits from ${synced?"your account on all devices":"this tab"}. Your original file, issued receipts, email history and organization settings stay unchanged.</p>`,save_buttons("clear-session","Clear draft","Trash2"));
+        if(!data||sample)return;
+        const years=receipt_years(working_rows,opts.receipt_year_start);
+        const scope=years.length===1?"Receipt year "+years[0]:count(years.length,"receipt year");
+        modal("Clear this draft?",`<div class="panel draft-summary"><strong>${h(source)}</strong>
+            <p>${h(opts.company)} · ${count(working_rows.length,"donation line")} · ${scope}</p></div>
+            <p>This removes the imported donations and your edits for <b>all years in this draft</b> from ${synced?"your account on all devices":"this tab"}. You can import the CSV again, but you can’t undo this action.</p>
+            <p>Your original CSV, issued receipts, email history and organization settings stay intact.</p>`,
+            button("close","Cancel")+button("clear-session","Clear draft","Trash2","btn danger"));
     }
     dialog.addEventListener("cancel",e=>{if(busy||!discard_detail())e.preventDefault();});
     dialog.addEventListener("close",()=>{if(!dialog.open){++modal_id; draft=null; settings_return=null;dialog.replaceChildren();}});
@@ -3661,13 +3672,7 @@ function mount_studio(session_data,cloud) {
         date_button.innerHTML=svg("CalendarDays");
     }
     const import_button=root.querySelector('[data-action="import"]');
-    const sample_switch=document.createElement("button");
-    sample_switch.type="button";
-    sample_switch.className="sample-switch";
-    sample_switch.dataset.action="toggle-sample";
-    sample_switch.setAttribute("role","switch");
-    sample_switch.innerHTML='<span aria-hidden="true"></span>Sample data';
-    $("title").after(sample_switch);
+    const sample_switch=root.querySelector('[data-action="toggle-sample"]');
     load();
     if(synced)init_sync();
     else if(cloud&&admin&&!opts.registration)settings();
