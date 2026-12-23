@@ -712,7 +712,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             throw new Error("Supply a PNG organization logo.");
         for (const [label, value, font] of [["Website", opts.website, "B"], ["Contact email", opts.contact_email, "R"],
             ["Phone", opts.phone, "R"]]) fit(single(value), 136, 9, font, label);
-        fit(single(opts.thank_you), span - 192, 10, "R", "Thank-you message");
+        fit(single(opts.thank_you), span, 10, "R", "Thank-you message");
         if (!valid_date(opts.issue_date)) throw new Error("Choose a valid issue date.");
         fit(clean(donor.rx_number), serial_width, 11, "B", "Receipt number");
         if (opts.replaces_number != null && opts.replaces_number !== "") {
@@ -1018,8 +1018,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const signer_lines = signers.length + roles.length;
         if (signer_lines > 8) throw new Error("The signer’s name or role is too long for the receipt.");
         const signer_y = 747 - (signer_lines - 1) * 14;
-        const thanks_y = signer_y - 84;
-        const layout = table_layout(donor.dx.map(measure_row), y, continued_top + heading_height, thanks_y - 32);
+        const thanks_y = signer_y - 80;
+        /* The total follows the table. Reserve its baseline and a clear gap
+           before the thank-you line, which stays with the signature. */
+        const total_offset = 16;
+        const last_bottom = thanks_y - 20 - total_offset;
+        const layout = table_layout(donor.dx.map(measure_row), y, continued_top + heading_height, last_bottom);
         layout.pages.forEach((parts, i) => {
             if (i) continuation();
             for (const part of parts) donation_row(part, layout.padding);
@@ -1027,10 +1031,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
         const total = currency(donor.total);
         const total_size = fit(total, 113, 11, "B", "Total");
-        const total_x = Math.max(right - 179, right - 10 - measure(total, total_size, "B") - 16 - measure("Total gifts", 10, "B"));
-        text(thanks, left, thanks_y, fit(thanks, total_x - left - 13, 10, "R", "Thank-you message"), "R", blue);
-        text("Total gifts", total_x, thanks_y, 10, "B", ink);
-        text(total, right - 10, thanks_y, total_size, "B", ink, "right");
+        const total_y = y + total_offset;
+        const total_x = right - 10 - measure(total, total_size, "B") - 16;
+        text("Total gifts", total_x, total_y, 10, "B", ink, "right");
+        text(total, right - 10, total_y, total_size, "B", ink, "right");
+        text(thanks, left, thanks_y, fit(thanks, span, 10, "R", "Thank-you message"), "R", blue);
         if (opts.official) image("signature", left, signer_y - 68, 149, 42);
         else text("Unsigned draft", left, signer_y - 34, 9, "R", muted);
         box(left, signer_y - 16, 175, 0.75, rule);
@@ -2418,7 +2423,7 @@ function mount_studio(session_data,cloud) {
             ${field("phone","Telephone",opts.phone)}${field("accent","Accent colour",opts.accent,"color")}</div>
             <label class="field">Thank-you line on the PDF receipt
                 <textarea rows="2" id="thank_you" maxlength="120">${h(opts.thank_you)}</textarea>
-                <small>Appears below the donations, beside “Total gifts” on the last page.</small>
+                <small>Appears directly above the signature on the last page.</small>
             </label></div></details>
             <details ${setup?"open":""}><summary>Email template</summary><div class="stack">
             <label class="field">Subject<textarea rows="2" id="email_subject"></textarea></label>
