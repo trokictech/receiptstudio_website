@@ -2,13 +2,13 @@
 :root{font:16px/1.5 Manrope,"Segoe UI",Arial,sans-serif;color:#1e2237;background:#f7f8fc;--accent:#6142d9;--rule:#e2e5ee}
 body,h1,h2,p,fieldset{margin:0}
 header{background:white;border-bottom:1px solid var(--rule)}
-.top,.identity,.option,.badge,.brand,summary{display:flex;align-items:center;gap:11px}
+.top,.identity,.option,.badge,summary{display:flex;align-items:center;gap:11px}
 .top{width:min(1250px,92%);min-height:78px;justify-content:space-between;margin:auto}
-.identity{font-size:1.26rem;letter-spacing:-.045em;font-weight:650}
-.brand,.badge{background:#efebff;color:var(--accent);justify-content:center;width:42px;height:42px;flex-shrink:0;border-radius:12px}
-.brand{color:#fff;background:var(--accent)}
+.identity{font-size:1.26rem;letter-spacing:-.045em;font-weight:650;gap:9px}
+.badge{background:#efebff;color:var(--accent);justify-content:center;width:42px;height:42px;flex-shrink:0;border-radius:12px}
+.brand{flex:none;height:auto}
 .i{width:19px;height:19px;flex-shrink:0;vertical-align:middle}
-.badge .i,.brand .i{width:24px;height:24px}
+.badge .i{width:24px;height:24px}
 main{margin:clamp(24px,6vh,80px) auto}
 .entry,section,a{background:white;border-radius:16px;border:1px solid var(--rule);box-shadow:0 4px 18px #211b4905}
 .entry{width:min(440px,92%);overflow:hidden}
@@ -54,7 +54,7 @@ legend{padding:0 0 8px}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;flex-shrink:0}
 .pill{background:#e6f7ef;color:#107154;padding:3px 9px;border-radius:14px;font-size:.8rem}
 .pill.disabled{background:#fff3da;color:#985608}
-@media(max-width:500px){.top{min-height:66px}.identity{font-size:1.1rem}.brand{width:36px;height:36px}section{padding:16px 15px 3px}.entry .art{max-height:100px}summary{gap:7px}summary .i{display:none}}
+@media(max-width:500px){.top{min-height:66px}.identity{font-size:1.1rem;gap:7px}.brand{width:44px}section{padding:16px 15px 3px}.entry .art{max-height:100px}summary{gap:7px}summary .i{display:none}}
 
 [hidden]{display:none!important}
 .studio-info{display:flex;justify-content:center;flex-wrap:wrap;gap:10px 21px;padding:0 16px 24px;font-size:.88rem}

@@ -1790,6 +1790,7 @@ function mount_studio(session_data,cloud) {
     const root=cloud?cloud.root:document;
     const $ = id => cloud?root.querySelector("#"+id):document.getElementById(id);
     const dialog = $("dialog"), viewer = $("viewer");
+    const default_logo = $("brand").src;
     const svg = name => studio_assets.icons[name];
     const h = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
     const money=(cents,code=opts.currency)=>ns_donations.format_money(cents,code);
@@ -2621,9 +2622,7 @@ function mount_studio(session_data,cloud) {
         return as_file?response.blob():response.json();
     }
     function show_brand(){
-        $("brand").hidden=!opts.logo;
-        if(opts.logo)$("brand").src=opts.logo;
-        else $("brand").removeAttribute("src");
+        $("brand").src=opts.logo||default_logo;
         $("workspace").textContent=opts.company;
         $("workspace").title="Account and organizations";
         $("operator").textContent=account;

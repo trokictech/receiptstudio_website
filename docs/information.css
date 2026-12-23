@@ -7,11 +7,11 @@ a:focus-visible{outline:3px solid #9074ff;outline-offset:4px}
 .wrap,.about{width:min(1120px,90%);margin:auto}
 header,footer{background:#fafaff}
 header{border-bottom:1px solid var(--rule)}
-.wrap,.name,.signin,.primary,nav,.mark{display:flex;align-items:center;gap:10px}
+.wrap,.name,.signin,.primary,nav{display:flex;align-items:center;gap:10px}
 .wrap{min-height:80px;justify-content:space-between}
 .name,.signin,.primary{text-decoration:none;font-weight:650;line-height:1.3}
 .name{font-size:1.25rem;letter-spacing:-.04em;color:#1e2237}
-.mark{width:40px;height:40px;justify-content:center;color:white;background:#6142d9;border-radius:12px}
+.brand{flex:none;height:auto}
 .i{width:24px;height:24px;flex-shrink:0}
 .signin .i,.primary .i{width:18px;height:18px}
 .signin .i{transform:rotate(45deg)}
@@ -45,7 +45,7 @@ nav [aria-current]{color:var(--accent);font-weight:650}
 @media(max-width:760px){
   header .wrap{min-height:67px}
   .name{font-size:1.08rem;gap:7px}
-  .mark{width:34px;height:34px;border-radius:10px}
+  .brand{width:44px}
   .signin{gap:4px}
   .intro,.steps,.details{grid-template-columns:1fr;gap:30px}
   .illustration{width:min(350px,96%);margin:auto;padding:20px 0}
