@@ -12,8 +12,8 @@ header{background:white;border-bottom:1px solid var(--rule)}
 main{margin:clamp(24px,6vh,80px) auto}
 .entry,section,a{background:white;border-radius:16px;border:1px solid var(--rule);box-shadow:0 4px 18px #211b4905}
 .entry{width:min(440px,92%);overflow:hidden}
-.hero{display:grid;justify-items:center;background:linear-gradient(105deg,#f2efff,#e8e0ff);border-bottom:1px solid #e3dcfb}
-.art{width:78%;height:auto;max-height:135px}
+.hero{display:grid;place-items:center;padding:14px 0;background:radial-gradient(ellipse at 50% 44%,#fff9,transparent 64%),linear-gradient(112deg,#f3f2fc,#ebe8fc);border-bottom:1px solid #e6e3f6}
+.art{width:100%;height:auto;max-height:116px;object-fit:contain}
 main form{display:grid;gap:17px;min-width:0}
 .entry form{padding:clamp(20px,5vw,32px)}
 h1{font-size:clamp(1.48rem,3vw,1.9rem);letter-spacing:-.045em;line-height:1.24}

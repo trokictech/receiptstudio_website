@@ -104,7 +104,7 @@ h1{font-size:clamp(1.65rem,2.2vw,2.05rem);letter-spacing:-.05em;line-height:1.2;
 .titlebar:has(#receipt-dates){flex-wrap:wrap;row-gap:9px}
 #receipt-year{font-variant-numeric:tabular-nums;cursor:pointer}
 .hero{position:relative;overflow:hidden;display:flex;align-items:center;min-height:176px;background:linear-gradient(108deg,#f0edff 0%,#f1eefe 42%,#ece7ff 76%,#e5dcff);border:1px solid #e1dafb;border-radius:17px;margin-bottom:26px}
-.art{position:absolute;width:min(34%,400px);height:auto;right:0;pointer-events:none}
+.art{position:absolute;width:min(30%,370px);height:auto;max-height:76%;object-fit:contain;right:0;pointer-events:none}
 #stats{padding:32px 0;display:flex;width:72%;align-items:stretch;justify-content:space-evenly;position:relative;z-index:1}
 .stat{padding:0 3.6%;flex:1;white-space:nowrap}
 .stat:first-child{padding-left:4.5%;min-width:32%;flex:1.5}
