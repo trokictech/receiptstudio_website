@@ -289,6 +289,29 @@ progress{accent-color:var(--accent);width:100%}
 .mailbox .tag{font-size:.8rem}
 .file-link{white-space:normal;word-break:break-all;text-align:left}
 .text-mail{font:inherit;font-size:.92rem;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.issuing:not(.detail){width:min(606px,94%)}
+.issuing .dialog-foot{gap:8px}
+.issuing .dialog-foot .btn{padding-inline:12px;white-space:nowrap}
+.issuing .save-only{margin-right:auto}
+.issuing .panel.stack{gap:6px}
+.issue-options{display:grid;gap:6px;background:#f6f5fe;border:1px solid #ebe8fc;border-radius:10px;padding:13px 15px;overflow-wrap:anywhere;font-size:.875rem;line-height:1.5;color:#4d5267}
+.issue-options b{color:var(--ink);margin-right:6px}
+.issue-options summary{color:var(--violet);font-weight:600;cursor:pointer;font-size:.85rem}
+.issue-options details[open] summary{margin-bottom:7px}
+.issue-options .text-mail,.recipient-list{max-height:165px;overflow:auto;margin-top:5px;font-size:.84rem}
+.recipient-list>div{padding:6px 0;border-bottom:1px solid var(--line)}
+@media(max-width:650px){
+ .issuing .dialog-foot{gap:7px;padding:12px 15px}
+ .issuing .dialog-foot .btn{flex:1;padding-inline:7px;font-size:.82rem}
+ .issuing .dialog-foot .i{display:none}
+ .issuing .dialog-foot .link{width:100%;text-align:left;padding-bottom:4px}
+}
+@media(max-width:510px){
+ .issuing .dialog-foot .issue-mail{flex-basis:100%}
+ .issuing .dialog-foot .issue-mail .i{display:block}
+ .issuing .dialog-body{padding:15px}
+ .issuing .stack{gap:13px}
+}
 .staff-workspace .top{height:auto;min-height:72px;padding-block:12px}
 .staff-workspace .titlebar{align-items:center;flex-direction:row;gap:10px}
 .staff-workspace .mailbox{width:100%}
