@@ -547,6 +547,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const fonts = root.receipt_fonts;
     const width = 595.28, height = 841.89, left = 42, right = width - left;
     const span = right - left, bottom = 754, serial_width = 244;
+    const leading = 12, min_padding = 5, normal_padding = 13;
+    const official_title = "Official donation receipt for income tax purposes";
     const ink = "232533", blue = "434661", muted = "596078";
     const rule = "d6dae4", faint = "f3f5f9";
     const hex = value => value.toString(16).padStart(4, "0");
@@ -601,6 +603,77 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
         const date = new Date(value + "T00:00:00Z");
         return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    }
+
+    /* Measure wrapped content before drawing. Only split a transaction if
+       it cannot fit by itself, even at the smallest comfortable row height. */
+    function table_layout(rows, first, next, last_bottom) {
+        const parts = [];
+        const capacity = (top, limit) => Math.floor((limit - top - min_padding) / leading);
+        const full = capacity(next, bottom);
+        for (const [index, row] of rows.entries()) {
+            const limit = index === rows.length - 1 ? last_bottom : bottom;
+            const tail = capacity(next, limit);
+            const lines = Math.max(row.id.length, row.purpose.length);
+            for (let start = 0; start < lines;) {
+                const top = parts.length ? next : first;
+                const remaining = lines - start;
+                let take = remaining;
+                if (remaining > capacity(top, limit)) {
+                    const head = capacity(top, bottom);
+                    if (head < 1 || full < 1 || tail < 1 || remaining === 1)
+                        throw new Error("The receipt details are too long to fit on the page.");
+                    const middle = Math.max(0, Math.ceil((remaining - head - tail) / full));
+                    const balanced = Math.ceil(remaining / (middle + 2));
+                    take = Math.min(head, Math.max(balanced, remaining - middle * full - tail));
+                }
+                parts.push({ row, start, take });
+                start += take;
+            }
+        }
+
+        /* For each possible starting row, compare the remaining page breaks.
+           Minimize pages, then isolated rows, then uneven table heights. The
+           first page has a letterhead and the last reserves the sign-off. */
+        function plan(padding) {
+            const best = new Array(parts.length + 1);
+            best[parts.length] = { pages: 0, singles: 0, cost: 0 };
+            for (let i = parts.length - 1; i >= 0; --i) {
+                let used = 0;
+                const top = i ? next : first;
+                for (let end = i + 1; end <= parts.length; ++end) {
+                    const part = parts[end - 1];
+                    if (part.start && end > i + 1) break;
+                    used += part.take * leading + padding;
+                    if (top + used > (end === parts.length ? last_bottom : bottom)) break;
+                    const rest = best[end];
+                    if (!rest) continue;
+                    const pages = 1 + rest.pages;
+                    const singles = rest.singles + Number(end === i + 1 && part.take === 1);
+                    const cost = used * used + rest.cost;
+                    const prior = best[i];
+                    if (!prior || pages < prior.pages || (pages === prior.pages &&
+                        (singles < prior.singles || (singles === prior.singles && cost < prior.cost))))
+                        best[i] = { end, pages, singles, cost };
+                }
+            }
+            return best;
+        }
+
+        /* Use one consistent spacing throughout. Preserve generous padding
+           whenever it costs no extra pages or stranded transactions. */
+        const compact = plan(min_padding);
+        if (!compact[0]) throw new Error("The receipt details are too long to fit on the page.");
+        let padding = normal_padding, breaks;
+        for (; padding > min_padding; --padding) {
+            breaks = plan(padding);
+            if (breaks[0]?.pages === compact[0].pages && breaks[0].singles <= compact[0].singles) break;
+        }
+        if (padding === min_padding) breaks = compact;
+        const pages = [];
+        for (let i = 0; i < parts.length; i = breaks[i].end)
+            pages.push(parts.slice(i, breaks[i].end));
+        return { pages, padding };
     }
 
     function reference_number(value) {
@@ -764,7 +837,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
            Only font glyph indices enter the PDF content stream as hex text. */
         function write_line(str, x, baseline, size, font = "R", fill = ink, align = "left") {
             if (!str) return;
-            const start = x - (align === "right" ? measure(str, size, font) : 0);
+            const start = align === "left" ? x : x - measure(str, size, font) / (align === "center" ? 2 : 1);
             const encoded = Array.from(str, ch => hex(glyph(font, ch))).join("");
             commands.push("BT /" + font + " " + size.toFixed(3) + " Tf " + color(fill) +
                 " rg " + start.toFixed(3) + " " + (height - baseline).toFixed(3) + " Td <" + encoded + "> Tj ET");
@@ -826,24 +899,33 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             const address = wrap(opts.company_address, org_width, 9);
             let row_end = block(heading, logo_end, 46, 11, 15, "B", ink);
             row_end = block(address, logo_end, row_end, 9, 12, "R", blue);
-            const registration = "Registration no. " + (single(opts.registration) || "—");
-            text(registration, logo_end, row_end + 1, fit(registration, org_width, 9, "R", "Registration"), "R", blue);
             for (const [label, value, baseline, font, fill] of [
                 ["Website", opts.website, 46, "B", accent],
                 ["Contact email", opts.contact_email, 61, "R", blue],
                 ["Phone", opts.phone, 75, "R", blue]
             ]) text(value, right, baseline, fit(single(value), 136, 9, font, label), font, fill, "right");
-            y = Math.max(107, row_end + 18);
+            y = Math.max(102, row_end + 9);
             box(left, y, span, 1, rule);
             box(left, y, 46, 2, accent);
-            y += 41;
-            text("Donation receipt", left, y, 23, "B");
-            text("RECEIPT NUMBER", right, y - 10, 8, "B", muted, "right");
-            serial(y + 8, 12);
-            if (opts.official) text("Official donation receipt for income tax purposes", left, y + 20, 10, "R", blue);
-            else text("DRAFT  /  NOT VALID FOR INCOME TAX PURPOSES", left, y + 20, 9, "B", accent);
-            if (opts.replaces_number) replacement(y + 33);
-            y += opts.replaces_number ? 80 : 58;
+            y += 31;
+            if (opts.official) text(official_title, left, y, 20, "B");
+            else {
+                text("Draft donation receipt", left, y, 20, "B");
+                text("NOT VALID FOR INCOME TAX PURPOSES", right, y - 1, 9, "B", accent, "right");
+            }
+            const label = "Charitable Registration No.";
+            const registration = single(opts.registration) || "—";
+            const value_x = left + 10 + measure(label, 9.5, "B") + 6;
+            const reserved = Math.max(110, Math.min(serial_width, measure(rx_number, 12, "B")));
+            const value_size = fit(registration, right - reserved - value_x - 28, 10.5, "B", "Registration");
+            box(left, y + 11, value_x - left + measure(registration, value_size, "B") + 10, 25, faint);
+            box(left, y + 11, 3, 25, accent);
+            text(label, left + 10, y + 27, 9.5, "B", blue);
+            text(registration, value_x, y + 27, value_size, "B", accent);
+            text("RECEIPT NUMBER", right, y + 18, 8, "B", muted, "right");
+            serial(y + 34, 12);
+            if (opts.replaces_number) replacement(y + 45);
+            y += opts.replaces_number ? 89 : 57;
             text("DONOR", left, y, 8, "B", muted);
             const names = wrap(donor.qb_name, 264, 13, "B");
             const lines = wrap(donor.address, 264, 10);
@@ -859,9 +941,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                 }
                 field_y += 7;
             }
-            y = Math.max(field_y, addr_end) + 14;
+            y = Math.max(field_y, addr_end) + 10;
             if (y > 560) throw new Error("The charity or donor details are too long for the receipt. Check the name and address fields.");
-            box(left, y, span, 65, faint);
+            box(left, y, span, 57, faint);
             const columns = [
                 ["TOTAL GIFTS", currency(donor.total), ink],
                 ["ADVANTAGE", "None (" + currency(0) + ")", ink],
@@ -869,42 +951,42 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             ];
             columns.forEach(([label, value, fill], i) => {
                 const x = left + 14 + i * span / 3;
-                if (i) box(x - 14, y + 14, 0.7, 37, rule);
-                text(label, x, y + 22, 8, "B", muted);
-                text(value, x, y + 45, fit(value, span / 3 - 22, i === 1 ? 12 : 16, "B", label), "B", fill);
+                if (i) box(x - 14, y + 12, 0.7, 33, rule);
+                text(label, x, y + 19, 8, "B", muted);
+                text(value, x, y + 41, fit(value, span / 3 - 22, i === 1 ? 12 : 16, "B", label), "B", fill);
             });
-            y += 99;
+            y += 86;
             text("Donation details", left, y, 13, "B");
             text(count + (count === 1 ? " entry" : " entries"), right, y, 9, "R", muted, "right");
-            y += 13;
+            y += 12;
             table_heading();
         }
 
+        const heading_height = 24;
         function table_heading() {
-            box(left, y, span, 25, blue);
+            box(left, y, span, heading_height, blue);
             text("Date", left + 10, y + 16, 9, "B", "ffffff");
             text("Transaction no.", left + 85, y + 16, 9, "B", "ffffff");
             text("Donation purpose", left + 191, y + 16, 9, "B", "ffffff");
             text("Amount (" + code + ")", right - 10, y + 16, 9, "B", "ffffff", "right");
-            y += 25;
+            y += heading_height;
         }
 
+        const continued_name = wrap(donor.qb_name, 314, 10);
+        const continued_top = 82 + continued_name.length * 13 + (opts.replaces_number ? 35 : 0);
         function continuation() {
             new_page();
             text("Donation details", left, 52, 16, "B");
             serial(52, 11);
             const label = opts.official ? "Tax year " + tax_year : "DRAFT  /  FOR REVIEW ONLY";
             text(label, right, 72, 9, "B", opts.official ? muted : accent, "right");
-            const lines = wrap(donor.qb_name, 314, 10);
-            y = block(lines, left, 72, 10, 13, "R", blue) + 10;
-            if (opts.replaces_number) {
-                replacement(y);
-                y += 35;
-            }
+            block(continued_name, left, 72, 10, 13, "R", blue);
+            y = continued_top;
+            if (opts.replaces_number) replacement(y - 35);
             table_heading();
         }
 
-        function donation_row(dx, last, closing_height) {
+        function measure_row(dx) {
             const id = wrap(clean(dx.tx_number) || "—", 96, 9);
             const amount = currency(dx.amount);
             /* Leave an 8 pt gutter even when a long currency prefix needs
@@ -912,51 +994,52 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             const amount_width = Math.max(95, Math.ceil(measure(amount, 7, "B")));
             const purpose = wrap(clean(dx.purpose) || "-", span - 191 - 8 - amount_width - 10, 9);
             const money_size = fit(amount, amount_width, 9, "B", "Donation amount");
-            const n_lines = Math.max(id.length, purpose.length);
-            let start = 0;
-            while (start < n_lines) {
-                const remaining = n_lines - start;
-                const needed = remaining * 13 + 12 + (last ? closing_height : 0);
-                if (bottom - y < 25 || (needed > bottom - y && needed <= bottom - 155)) continuation();
-                let take = Math.min(remaining, Math.floor((bottom - y - 12) / 13));
-                if (last && take === remaining && needed > bottom - y) take--;
-                if (take <= 0) throw new Error("The receipt details are too long to fit on the page.");
-                if (!start) text(dx.date, left + 10, y + 16, 9, "R", blue);
-                block(id.slice(start, start + take), left + 85, y + 16, 9, 13, "R", blue);
-                block(purpose.slice(start, start + take), left + 191, y + 16, 9, 13, "R", ink);
-                if (!start) text(amount, right - 10, y + 16, money_size, "B", ink, "right");
-                y += take * 13 + 12;
-                box(left, y, span, 0.6, rule);
-                start += take;
-                if (start < n_lines) continuation();
-            }
+            return { date: dx.date, id, purpose, amount, money_size };
+        }
+
+        function donation_row({ row, start, take }, padding) {
+            const baseline = y + (leading + padding) / 2 + 3;
+            if (!start) text(row.date, left + 10, baseline, 9, "R", blue);
+            block(row.id.slice(start, start + take), left + 85, baseline, 9, leading, "R", blue);
+            block(row.purpose.slice(start, start + take), left + 191, baseline, 9, leading, "R", ink);
+            if (!start) text(row.amount, right - 10, baseline, row.money_size, "B", ink, "right");
+            y += take * leading + padding;
+            box(left, y, span, 0.6, rule);
         }
 
         first_page();
         const signers = wrap(clean(opts.signer) || "Authorized signature", 232, 10, "B");
         const roles = wrap(opts.role, 232, 9);
-        const closing_height = 88 + 14 * (signers.length + roles.length);
-        if (closing_height > 200) throw new Error("The signer’s name or role is too long for the receipt.");
-        donor.dx.forEach((dx, i) => donation_row(dx, i === count - 1, closing_height));
+        const signer_lines = signers.length + roles.length;
+        if (signer_lines > 8) throw new Error("The signer’s name or role is too long for the receipt.");
+        const signer_y = 747 - (signer_lines - 1) * 14;
+        const thanks_y = signer_y - 84;
+        const layout = table_layout(donor.dx.map(measure_row), y, continued_top + heading_height, thanks_y - 32);
+        layout.pages.forEach((parts, i) => {
+            if (i) continuation();
+            for (const part of parts) donation_row(part, layout.padding);
+        });
 
-        y += 22;
-        text(thanks, left, y + 5, fit(thanks, span - 192, 10, "R", "Thank-you message"), "R", blue);
-        text("Total gifts", right - 179, y + 5, 10, "B", ink);
         const total = currency(donor.total);
-        text(total, right - 10, y + 5, fit(total, 113, 11, "B", "Total"), "B", ink, "right");
-        if (opts.official) image("signature", left, y + 14, 149, 42);
-        else text("Unsigned draft", left, y + 45, 9, "R", muted);
-        box(left, y + 57, 175, 0.75, rule);
-        const role_start = block(signers, left, y + 71, 10, 14, "B", ink);
+        const total_size = fit(total, 113, 11, "B", "Total");
+        const total_x = Math.max(right - 179, right - 10 - measure(total, total_size, "B") - 16 - measure("Total gifts", 10, "B"));
+        text(thanks, left, thanks_y, fit(thanks, total_x - left - 13, 10, "R", "Thank-you message"), "R", blue);
+        text("Total gifts", total_x, thanks_y, 10, "B", ink);
+        text(total, right - 10, thanks_y, total_size, "B", ink, "right");
+        if (opts.official) image("signature", left, signer_y - 68, 149, 42);
+        else text("Unsigned draft", left, signer_y - 34, 9, "R", muted);
+        box(left, signer_y - 16, 175, 0.75, rule);
+        const role_start = block(signers, left, signer_y, 10, 14, "B", ink);
         block(roles, left, role_start, 9, 14, "R", muted);
 
         pages.forEach((record, i) => {
             commands = record.commands;
-            box(left, 778, span, 0.85, rule);
-            text("Canada Revenue Agency", left, 796, 8.5, "B", blue);
-            text("canada.ca/charities-giving", left + 112, 796, 8.5, "R", accent);
+            box(left, 773, span, 0.85, rule);
+            text("For information on all registered charities in Canada under the Income Tax Act,", width / 2, 789, 8.5, "R", blue, "center");
+            text("please visit the Canada Revenue Agency:", width / 2, 800, 8.5, "R", blue, "center");
+            text("canada.ca/charities-giving", width / 2, 812, 8.5, "B", accent, "center");
             const label = (opts.official ? "" : "DRAFT    /    ") + "Page " + (i + 1) + " of " + pages.length;
-            text(label, right, 796, 8.5, "B", muted, "right");
+            text(label, right, 812, 8.5, "B", muted, "right");
             const stream = doc.context.flateStream(commands.join("\n") + "\n");
             record.page.node.addContentStream(doc.context.register(stream));
         });
