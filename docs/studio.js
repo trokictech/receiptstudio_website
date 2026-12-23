@@ -1033,7 +1033,10 @@ function mount_studio(session_data,cloud) {
     const sum = (items, key) => items.reduce((val, item) => val + item[key], 0);
     const count = (n, word) => n.toLocaleString("en-CA") + " " + word + (n === 1 ? "" : "s");
     const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
-    const {org,admin,account,profile}=session_data;
+    const {org,account,profile,role}=session_data;
+    const admin=cloud?session_data.admin===true&&(!role||role==="admin"):session_data.admin;
+    const treasurer=!!cloud&&role==="treasurer";
+    const staff=!!cloud&&!admin&&!treasurer;
     if(!cloud)window.addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
     const defaults=(saved=profile)=>({number_template:ns_donations.default_template,number_start:1,...saved,issue_date:today()});
     const labels = ["Donation receipts", "Transactions", "Review"];
@@ -1350,6 +1353,7 @@ function mount_studio(session_data,cloud) {
         const years = [...new Set(data.rows.map(row=>row.date.slice(0,4)))].sort();
         modal("Receipt period",`<div class="links">${years.slice(-8).map(y=>`<button class="btn" data-action="year" data-year="${y}">${y}</button>`).join("")}</div>
         <div class="grid">${field("start","Start date",fiscal_start,"date")}${field("end","End date",fiscal_end,"date")}</div>
+        ${treasurer?field("issue_date","Issue date for this session",opts.issue_date,"date"):""}
         ${field("start-no","First receipt sequence",start_number,"number",'min="1" max="999999999" step="1"')}
         <p>Numbers follow donor names in alphabetical order. Changing the period resets manual numbers and repeat checks. Your transaction edits stay in this session.</p>
         ${callout("Receipt Studio skips issued and cancelled numbers. Set the first sequence above any numbers issued elsewhere.")}`,save_buttons("apply-period","Apply period","Check"));
@@ -1361,6 +1365,10 @@ function mount_studio(session_data,cloud) {
         const fs=val("start"), fe=val("end"), n=Number(val("start-no"));
         tax_year(fs,fe);
         if(!Number.isSafeInteger(n)||n<1||n>999999999) throw Error("Choose a starting number between 1 and 999,999,999.");
+        if(treasurer){
+            if(!ns_donations._valid_date(val("issue_date")))throw Error("Select a valid issue date.");
+            opts.issue_date=val("issue_date");
+        }
         if(fs!==fiscal_start||fe!==fiscal_end||n!==start_number) {
             if(fs!==fiscal_start||fe!==fiscal_end)finalized.clear();
             fiscal_start=fs; fiscal_end=fe; start_number=n; overrides.clear(); reviewed.clear();
@@ -1521,7 +1529,7 @@ function mount_studio(session_data,cloud) {
                 ${image_field("signature","Authorized signature")}
                 ${image_field("logo","Organization logo")}
             </div>
-            <p class="image-note">Use PNG or JPEG files up to 16 MB. The logo is optional. Staff need a saved signature to issue final receipts.</p>
+            <p class="image-note">Use PNG or JPEG files up to 16 MB. The logo is optional. A saved signature is required to issue final receipts.</p>
             </div></details>
             <details ${setup?"open":""}><summary>Receipt numbering</summary><div class="stack">
             <div class="grid">${field("number_template","Receipt number format",opts.number_template,"text",'maxlength="48" spellcheck="false"')}
@@ -1621,11 +1629,12 @@ function mount_studio(session_data,cloud) {
         else {dialog.close();message("Receipt settings updated");}
     }
 
-let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=false;
+    let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=false;
     const labels_mail={cancelled:"Cancelled",ready:"Ready",missing:"Missing email",invalid:"Invalid email",sending:"Sending",failed:"Failed",unknown:"Check server",accepted:"Accepted"};
     const mail_state=r=>r.replaced_by_id?"cancelled":r.status;
-    const replaceable=r=>!r.replaced_by_id&&!["sending","unknown"].includes(r.status);
-    const can_send=r=>!r.replaced_by_id&&(r.status==="ready"||r.status==="failed");
+    const replaceable=r=>!staff&&!r.replaced_by_id&&!["sending","unknown"].includes(r.status);
+    const can_send=r=>!staff&&!r.replaced_by_id&&(r.status==="ready"||r.status==="failed");
+    const can_resend=r=>cloud&&smtp.enabled&&!r.replaced_by_id&&r.status==="accepted"&&Number.isSafeInteger(r.resend_attempt)&&r.resend_attempt>0;
     const chosen=()=>ledger.filter(r=>picked.has(r.id)&&can_send(r));
     const receipt_file=async row=>download(await api("pdf/"+row.id,undefined,true),(row.replaced_by_id?"CANCELLED_":"")+row.filename);
     const receipt_row=el=>ledger.find(r=>r.id===Number(el.closest("[data-record]").dataset.record));
@@ -1664,14 +1673,14 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
         const prior=row.replaces_id?`<p>Replaces ${receipt_link(row.replaces_id)}</p>`:"";
         const lines=donor?`<div class="scroll"><table><thead><tr><th>Date</th><th>Transaction</th><th>Purpose</th><th class="num">Amount</th></tr></thead>
             <tbody>${donor.dx.map(dx=>`<tr><td>${h(dx.date)}</td><td>${h(dx.tx_number)}</td><td class="wrap-text">${h(dx.purpose||"Donation")}</td><td class="num">${money(dx.amount)}</td></tr>`).join("")}</tbody></table></div>`:
-            callout("This older PDF has no saved transaction details. Check the archived PDF and enter the details when reissuing.","warning");
+            callout(staff?"Download the archived PDF to view this older receipt.":"This older PDF has no saved transaction details. Check the archived PDF and enter the details when reissuing.","warning");
         modal("Receipt "+row.rx_number,`${description}<div class="panel stack">
             <div class="spread"><strong>${h(row.qb_name)}</strong><b>${money(row.total)} CAD</b></div>
             <div><p>${h(row.email||"No email")}</p><p class="record-address">${h(donor?.address)}</p></div>
             <div><p>Tax year ${h(row.tax_year)} · Issued ${h(row.issue_date)} by ${h(row.issued_by)}</p>${prior}</div>
             </div>${lines}
-            ${!row.replaced_by_id&&!replaceable(row)?callout("Resolve pending or uncertain email delivery before reissuing.","warning"):""}`,
-            button("back-delivery","Back to register")+`<div class="row" data-record="${row.id}">${button("get-pdf","Download PDF","Download")}${replaceable(row)?button("reissue","Reissue","RotateCcw","btn primary"):""}</div>`,"detail");
+            ${!staff&&!row.replaced_by_id&&!replaceable(row)?callout("Resolve pending or uncertain email delivery before reissuing.","warning"):""}`,
+            button("back-delivery","Back to register")+`<div class="row" data-record="${row.id}">${button("get-pdf","Download PDF","Download")}${staff?button("view-email","Email history","Mail","btn primary"):replaceable(row)?button("reissue","Reissue","RotateCcw","btn primary"):""}</div>`,"detail");
     }
     function receipt_payload(d,verified){
         return {qb_name:d.qb_name,email:d.email,rx_number:d.rx_number,address:d.address,total:d.total,
@@ -1735,21 +1744,23 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
         const enabled=subset.filter(can_send);
         const all=enabled.length>0 && enabled.every(r=>picked.has(r.id));
         $("mail-table").innerHTML=subset.length?`<table><thead><tr>
-            <th><input id="mail-all" aria-label="Select all sendable matching receipts" type="checkbox" ${enabled.length?"":"disabled"} ${all?"checked":""}></th>
+            ${staff?"<th hidden></th>":`<th><input id="mail-all" aria-label="Select all sendable matching receipts" type="checkbox" ${enabled.length?"":"disabled"} ${all?"checked":""}></th>`}
             <th>Donor and recipient</th><th>Receipt</th><th>Status</th><th>Actions</th></tr></thead><tbody>${subset.map(r=>`
-            <tr data-record="${r.id}"><td><input aria-label="Select ${h(r.rx_number)}" data-mail="${r.id}" type="checkbox" ${can_send(r)?"":"disabled"} ${picked.has(r.id)?"checked":""}></td>
+            <tr data-record="${r.id}">${staff?"<td hidden></td>":`<td><input aria-label="Select ${h(r.rx_number)}" data-mail="${r.id}" type="checkbox" ${can_send(r)?"":"disabled"} ${picked.has(r.id)?"checked":""}></td>`}
             <td class="wrap-text"><b>${h(r.qb_name)}</b><br><span class="subtle">${h(r.email||"No email")}</span></td>
              <td>${receipt_link(r.id)}<br><span class="subtle">${money(r.total)} · ${h(r.issue_date)}</span>
                 ${r.replaced_by_id?`<br><span class="subtle">Replaced by ${receipt_link(r.replaced_by_id)}</span>`:r.replaces_id?`<br><span class="subtle">Replaces ${receipt_link(r.replaces_id)}</span>`:""}</td>
             <td><span title="${h(r.message)}">${tag(["accepted","ready"].includes(mail_state(r)),labels_mail[mail_state(r)])}</span></td>
-            <td><div class="record-actions">${icon_button("view-email","Review email and history","Mail")}${icon_button("get-pdf",r.replaced_by_id?"Download cancelled PDF":"Download issued PDF","Download")}${replaceable(r)?button("reissue","Reissue","","link"):""}</div></td></tr>`).join("")}</tbody></table>`:
+            <td><div class="record-actions">${icon_button("view-email","Review email and history","Mail")}${icon_button("get-pdf",r.replaced_by_id?"Download cancelled PDF":"Download issued PDF","Download")}${staff&&smtp.enabled&&mail_state(r)==="accepted"?button("view-email","Resend","","link"):replaceable(r)?button("reissue","Reissue","","link"):""}</div></td></tr>`).join("")}</tbody></table>`:
             '<div class="empty">No matching receipts.</div>';
         if($("mail-all"))$("mail-all").onchange=e=>{
             for(const row of enabled) {if(e.target.checked)picked.add(row.id);else picked.delete(row.id);}
             delivery_rows();
         };
         const active=subset.filter(r=>!r.replaced_by_id);
-        $("mail-count").textContent=`${count(subset.length,"receipt")} · ${active.length} active · ${money(sum(active,"total"))} CAD active total · ${picked.size} selected`;
+        $("mail-count").textContent=`${count(subset.length,"receipt")} · ${active.length} active · ${money(sum(active,"total"))} CAD active total`;
+        if(staff)return;
+        $("mail-count").textContent+=" · "+picked.size+" selected";
         const review=dialog.querySelector('[data-action="review-delivery"]');
         review.disabled=!picked.size || !smtp.enabled;
         $("mail-table").querySelectorAll("[data-mail]").forEach(el=>el.onchange=()=>{
@@ -1758,11 +1769,37 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
             delivery_rows();
         });
     }
+    function staff_home(){
+        root.classList.add("staff-workspace");
+        $("nav").remove();
+        root.querySelector(".utilities").innerHTML=`<span class="tag sample">${svg("UsersRound")}Staff</span>`;
+        root.querySelector(".titlebar").innerHTML=`<h1>Issued receipts</h1>${button("delivery","Refresh","RefreshCw")}`;
+        root.querySelector(".hero").remove();
+        root.querySelector("footer").remove();
+        $("ledger").classList.add("mailbox");
+        $("ledger").setAttribute("aria-label","Issued receipts and delivery history");
+        delivery().catch(error);
+    }
     async function delivery(refresh=true) {
+        if(staff){
+            if(dialog.open)dialog.close();
+            if(!refresh)return;
+        }
         const token=modal_id;
         if(refresh) {
-            await read_ledger();
-            if(token!==modal_id) return;
+            const refresh_button=staff&&root.querySelector('[data-action="delivery"]');
+            if(staff){
+                if(refresh_button.disabled)return;
+                refresh_button.disabled=true;
+                $("ledger").innerHTML='<div class="empty" role="status">Loading issued receipts…</div>';
+            }
+            try {await read_ledger();}
+            catch(err) {
+                if(!staff)throw err;
+                $("ledger").innerHTML=`<div class="empty" role="alert"><h3>Couldn’t load receipts</h3>${h(err.message)}<br>Choose Refresh to try again.</div>`;
+                return;
+            } finally {if(staff)refresh_button.disabled=false;}
+            if(!staff&&token!==modal_id)return;
         }
         const batches=new Map();
         for(const r of ledger) if(!batches.has(r.batch)) batches.set(r.batch,r);
@@ -1773,7 +1810,12 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
             ${[...batches.values()].map(r=>`<option value="${r.batch}" ${delivery_batch===r.batch?"selected":""}>${r.issue_date} · ${h(r.rx_number)}</option>`).join("")}</select>
             <select id="mail-filter" aria-label="Delivery status"><option value="">All statuses</option><option value="active">All active receipts</option>${Object.entries(labels_mail).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
             <div class="scroll" id="mail-table"></div><span id="mail-count" class="note"></span>`;
-        modal("Issued receipts & delivery",`<b>${h(opts.company)}</b>${callout(info,smtp.enabled?"":"warning")}
+        if(staff){
+            $("notice").innerHTML=ledger.length?callout(smtp.enabled?
+                "Select a receipt number to view donations. You can resend an accepted receipt to its original email address.":info,smtp.enabled?"":"warning"):"";
+            $("ledger").innerHTML=ledger.length?tools:`<div class="empty">${svg("Archive")}<h3>No issued receipts yet</h3>
+                Receipts will appear here when a Treasurer or Admin issues them.</div>`;
+        }else modal("Issued receipts & delivery",`<b>${h(opts.company)}</b>${callout(info,smtp.enabled?"":"warning")}
             ${ledger.length?tools:'<div class="empty"><h3>No issued receipts yet</h3>Choose Export receipts and finalize a batch to review emails here. Drafts cannot be emailed.</div>'}`,
             ledger.length?button("email-log","Email log","FileDown")+button("delivery","Refresh","RefreshCw")+button("review-delivery","Review selected","Mail","btn primary"):button("close","Done","","btn primary"),"detail mailbox");
         if(ledger.length) {
@@ -1788,12 +1830,38 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
     async function view_email(row) {
         const token=modal_id;
         const r=await api("message/"+row.id);
-        if(token!==modal_id || !dialog.open)return;
+        if(token!==modal_id||(!staff&&!dialog.open))return;
+        const resend=can_resend(r)&&r.id===row.id&&r.email===row.email&&r.rx_number===row.rx_number;
+        draft=resend?{resend:r}:null;
         modal("Email for "+r.rx_number,`<div class="panel"><b>${h(r.qb_name)}</b><p>${h(r.email||"No email address")}</p></div>
             <b>${h(r.subject)}</b><div class="text-mail">${h(r.body)}</div>
             <div data-record="${r.id}">${button("get-pdf",r.filename,"Paperclip","link file-link")}</div>
-            <div><h3>Delivery history</h3>${r.attempts.length?r.attempts.map(a=>`<p>${h(a.started)} · ${h(a.operator)}<br>${h(a.sender)} · ${h(a.result)} · ${h(a.detail)}</p>`).join(""):"<p>No delivery attempts.</p>"}</div>`,
-            button("back-delivery","Back to delivery"),"detail");
+            <div><h3>Delivery history</h3>${r.attempts.length?r.attempts.map(a=>`<p>${h(a.started)} · ${h(a.operator)}<br>${h(a.sender)} · ${h(a.result)} · ${h(a.detail)}</p>`).join(""):"<p>No delivery attempts.</p>"}</div>
+            ${resend?`<div class="panel stack"><p>Send another copy of the original PDF from ${h(smtp.from)}. The receipt number and details will stay the same.</p>
+                ${checkbox("resend-confirm","I authorize resending receipt "+r.rx_number+" to "+r.email+".")}</div>`:""}`,
+            button("back-delivery",staff?"Back to register":"Back to delivery")+(resend?button("resend-receipt","Resend receipt","Mail","btn primary"):""),"detail");
+        if(resend){
+            const send=dialog.querySelector('[data-action="resend-receipt"]');
+            send.disabled=true;
+            $("resend-confirm").onchange=e=>send.disabled=!e.target.checked;
+        }
+    }
+    async function resend_receipt(){
+        const row=draft?.resend;
+        if(!row||!can_resend(row)||!$("resend-confirm")?.checked)throw Error("Review the recipient and confirm the resend first.");
+        busy=true;
+        draft=null;
+        dialog.querySelectorAll("button,input").forEach(el=>el.disabled=true);
+        let summary;
+        try {
+            const result=await api("send/"+row.id,{confirm:true,from:smtp.from,to:row.email,rx_number:row.rx_number,
+                version:opts.version,resend_attempt:row.resend_attempt});
+            summary=result.status==="accepted"?
+                callout("The outgoing server accepted another copy of receipt "+row.rx_number+" for "+row.email+". Inbox delivery is not confirmed."):
+                callout(result.message||"Check the delivery history before trying again.","warning");
+        } catch(err) {summary=callout(err.message+" Review delivery history before trying again.","warning");}
+        finally {busy=false;}
+        modal("Delivery summary",summary,button("delivery","Refresh register","RefreshCw","btn primary"));
     }
     async function review_delivery(){
         const rows=chosen();
@@ -1931,7 +1999,7 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
             fiscal_start.slice(0,4)!==fiscal_end.slice(0,4)?"Choose a single tax year for final PDFs.":
             items.some(d=>d.finalized||issued.has(serial(d.rx_number)))?"This selection includes an issued number. Open Issued to reissue it, or select only unissued receipts.":
             !opts.has_signature?"An administrator must add this organization’s authorized signature in receipt settings.":
-            items.some(d=>d.dx.some(dx=>dx.date>opts.issue_date))?"The issue date precedes a donation. Update receipt settings.":"";
+            items.some(d=>d.dx.some(dx=>dx.date>opts.issue_date))?"The issue date precedes a donation. Update the issue date in "+(treasurer?"Receipt period.":"Receipt settings."):"";
         const many=items.length>1;
         modal("Export receipts",`<div class="panel stack"><div class="spread"><strong>${count(items.length,"receipt")}</strong><strong>${money(sum(items,"total"))} CAD</strong></div>
           <div class="note">${many?"One PDF per donor and a CSV log in a ZIP archive.":"One PDF for "+h(items[0].qb_name)+"."}<br>${fiscal_start} – ${fiscal_end} · Issued ${opts.issue_date}</div></div>
@@ -1940,7 +2008,7 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
           ${block?callout(block):""}
           <div id="confirm" class="stack" hidden>${checkbox("valid","I verified the donor details, gift eligibility, authorized signature and unused receipt numbers against our records.")}
           <p>Final PDFs and donor details will be saved to this organization’s register. Open Issued to review emails separately. The PDFs contain a signature image and have no document encryption or digital signature.</p></div>
-          <div class="links">${button("export-settings","Receipt settings","Settings","link")}${!sample && missing?button("review-tab","Review donors","ListChecks","link"):""}</div>
+          <div class="links">${treasurer?button("period","Receipt period","CalendarDays","link"):button("export-settings","Receipt settings","Settings","link")}${!sample && missing?button("review-tab","Review donors","ListChecks","link"):""}</div>
           <div hidden id="progress"><progress max="${items.length}" value="0"></progress><p id="progress-text" role="status"></p></div>`,
           save_buttons("generate",many?"Download ZIP":"Download PDF","Download"));
         dialog.querySelectorAll('input[name="mode"]').forEach(input=>input.onchange=()=>{$("confirm").hidden=!$("final").checked;});
@@ -2022,8 +2090,8 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
     }
     dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
     dialog.addEventListener("close",()=>{if(!dialog.open){++modal_id; draft=null; settings_return=null;dialog.replaceChildren();}});
-    $("search").oninput=()=>{selected.clear();page=1;render_table();};
-    root.addEventListener("change",e=>{
+    if(!staff)$("search").oninput=()=>{selected.clear();page=1;render_table();};
+    if(!staff)root.addEventListener("change",e=>{
         const el=e.target;
         if(el.id==="filter") {selected.clear();page=1;filter=el.value;}
         else if(el.id==="size") {page_size=Number(el.value);page=1;}
@@ -2034,15 +2102,18 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
         } else return;
         render_table();
     });
+    const register_actions=new Set(["logout","delivery","back-delivery","record","view-email","get-pdf","resend-receipt","close"]);
     root.addEventListener("click",async e=>{
         if(cloud && e.target.closest("a.identity,#workspace")){
             e.preventDefault();
-            if(!busy && (sample||confirm("Switch organizations? This will clear the imported file and unsaved edits."))) cloud.choose();
+            if(!busy && (staff||sample||confirm("Switch organizations? This will clear the imported file and unsaved edits."))) cloud.choose();
             return;
         }
         if(busy || e.target.closest("input,select,textarea,label")) return;
         const b=e.target.closest("[data-action]"), tr=e.target.closest("[data-donor]");
         const action=b?.dataset.action || (tr?"detail":"");
+        if(staff&&!register_actions.has(action))return;
+        if(treasurer&&["settings","save-settings","export-settings"].includes(action))return;
         try {
             switch(action) {
                 case "logout": {
@@ -2059,6 +2130,7 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
                 case "edit-replacement": edit_donor(draft.donor,draft.original,draft.date);break;
                 case "issue-replacement": await issue_replacement();break;
                 case "view-email": await view_email(ledger.find(r=>r.id===Number(b.closest("[data-record]").dataset.record)));break;
+                case "resend-receipt": await resend_receipt();break;
                 case "get-pdf": await receipt_file(ledger.find(r=>r.id===Number(b.closest("[data-record]").dataset.record)));break;
                 case "email-log": email_log();break;
                 case "review-delivery": await review_delivery();break;
@@ -2107,6 +2179,8 @@ let ledger=[], smtp={}, picked=new Set(), delivery_batch="", stop_requested=fals
         } catch(err) { error(err); }
     });
     show_brand();
+    if(staff)return staff_home();
+    if(treasurer)root.querySelector('[data-action="settings"]').remove();
     load(parse_csv(studio_assets.sample),"sample.csv",true);
     if(cloud&&admin&&!opts.registration)settings();
 }

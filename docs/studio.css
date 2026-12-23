@@ -228,6 +228,28 @@ progress{accent-color:var(--accent);width:100%}
 .mailbox .tag{font-size:.8rem}
 .file-link{white-space:normal;word-break:break-all;text-align:left}
 .text-mail{font:inherit;font-size:.92rem;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.staff-workspace .top{height:auto;min-height:72px;padding-block:12px}
+.staff-workspace .titlebar{align-items:center;flex-direction:row;gap:10px}
+.staff-workspace .mailbox{width:100%}
+.staff-workspace .links{padding:18px 22px}
+.staff-workspace .scroll{max-height:none}
+.staff-workspace #mail-count{display:block;padding:14px 22px;font-size:.855rem}
+.staff-workspace .record-actions{justify-content:flex-end}
+.staff-workspace .mailbox th:last-child{text-align:right}
+.staff-workspace .mailbox :is(th,td):nth-child(2){padding-left:22px}
+.staff-workspace .mailbox td:nth-child(3){line-height:1.55}
+.staff-workspace .mailbox .link{max-width:100%;overflow-wrap:anywhere}
+.staff-workspace .empty{font-size:.945rem}
+@media(max-width:760px){
+ .staff-workspace .top{min-height:60px}
+ .staff-workspace .links,.staff-workspace #mail-count{padding:14px}
+ .staff-workspace .mailbox tbody tr{padding:15px;grid-template-columns:minmax(0,1fr) auto}
+ .staff-workspace .mailbox tbody tr td{height:auto}
+ .staff-workspace .mailbox tbody tr td:nth-child(2),.staff-workspace .mailbox tbody tr td:nth-child(3){grid-column:1/-1;padding:0}
+ .staff-workspace .mailbox tbody tr td:nth-child(4){grid-column:1}
+ .staff-workspace .mailbox tbody tr td:nth-child(5){grid-column:2}
+ .staff-workspace .record-actions .link{margin-left:2px;font-size:.8rem}
+}
 .field input[type=color]{padding:5px;background:white}
 .receipt-images{align-items:start}
 .image-field{min-width:0;display:grid;gap:10px;border:1px solid var(--line);border-radius:12px;padding:13px;background:var(--soft)}
