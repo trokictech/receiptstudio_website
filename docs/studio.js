@@ -458,6 +458,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         return donors_active;
     }
 
+    /* Include the first matching row so the editor and filters show the
+       entire group. Keep the original order and amounts for issuance. */
+    function matching_lines(dx) {
+        const first = new Map(), matches = new Set();
+        dx.forEach(({ date, tx_number, purpose, amount }, index) => {
+            if (!date || !tx_number || !Number.isSafeInteger(amount)) return;
+            const key = JSON.stringify([date, tx_number, purpose, amount]);
+            if (first.has(key)) matches.add(first.get(key)).add(index);
+            else first.set(key, index);
+        });
+        return [...matches].sort((a,b) => a - b);
+    }
+
     function filename(donor) {
         const rx_number = String(donor.rx_number).replace(/[^\p{L}\p{N} _-]/gu, "_").trim();
         const donor_mod = donor.qb_name.replace(/\./g, "").replace(/[\s\\/,{}\[\]\x60"<>:|?*\x00-\x1f\x7f]/g, "_");
@@ -490,7 +503,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     const ns_donations = { parse_csv, decode_csv, parse_addresses, _get_donors_active, tax_year, _make_rx_number, filename,
-        _valid_date, _amount, number_plan, default_template, update_lines, currencies, normalize_currency, format_money };
+        _valid_date, _amount, number_plan, default_template, update_lines, matching_lines, currencies, normalize_currency, format_money };
     if (typeof module !== "undefined" && module.exports) module.exports = ns_donations;
     globalThis.ns_donations = ns_donations;
 })();
@@ -948,7 +961,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
 ;
 /* Edit a copy until Save, Preview or Export explicitly reads the rows. */
-function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD",reviewed=false,on_change,svg}) {
+function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD",on_change,svg}) {
     const {_valid_date,_amount}=ns_donations;
     const entries=[], removed=[], limit=2000;
     let next_line=dx.reduce((line,item)=>Number.isSafeInteger(item.line)?Math.min(line,item.line):line,0)-1;
@@ -971,14 +984,11 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
     <div class="tx-removed" hidden>
         <span role="status"></span><button type="button" class="link">${svg("RotateCcw")}Undo</button>
     </div>
-    <div class="tx-duplicates" hidden>
-        <div class="callout warning">${svg("CircleAlert")}<span></span></div>
-        <label class="checkline"><input type="checkbox" id="confirmed">I verified that these repeated transactions should be included.</label>
-    </div>`;
+    <div class="tx-duplicates callout warning" role="status" hidden>${svg("CircleAlert")}<span></span></div>`;
     const find=selector=>container.querySelector(selector);
     const rows=find(".tx-rows"), add=find(".tx-add"), empty=find(".tx-empty");
     const notice=find(".tx-removed"), undo=find(".tx-removed button");
-    const duplicates=find(".tx-duplicates"), confirmed=find("#confirmed");
+    const duplicates=find(".tx-duplicates");
     const template=document.createElement("template");
     template.innerHTML=`<div class="tx-row" role="group">
         <label class="tx-date"><span>Date</span><input name="date" type="date" required></label>
@@ -1013,7 +1023,7 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
         return record;
     }
     function inspect() {
-        const lines=[], seen=new Map(), repeats=new Set();
+        const lines=[];
         let total=0, problem="", message="", target;
         if(!entries.length || entries.length>limit) {
             problem=entries.length?"Too many lines":"No transactions";
@@ -1043,23 +1053,19 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
             if(cents!==null && Number.isSafeInteger(total+cents))total+=cents;
             const line={...item,date:date.value,tx_number:ref,purpose:memo,amount:cents};
             lines.push(line);
-            if(!date.value||!ref||cents===null) return;
-            const key=JSON.stringify([date.value,ref,memo,cents]);
-            if(seen.has(key))repeats.add(seen.get(key)).add(i+1);
-            else seen.set(key,i+1);
         });
-        duplicates.hidden=!repeats.size;
-        if(repeats.size) {
-            const numbers=[...repeats].sort((a,b)=>a-b);
+        const repeats=ns_donations.matching_lines(lines);
+        duplicates.hidden=!repeats.length;
+        if(repeats.length) {
+            const numbers=repeats.map(i=>i+1);
             const subject=numbers.length>8?numbers.length+" transactions":"Transactions "+numbers.join(", ");
             duplicates.querySelector("span").textContent=subject+" have matching entries. Each counts toward the total.";
-            if(!confirmed.checked && !problem)problem="Repeated lines";
-        } else confirmed.checked=false;
-        const result={dx:lines,total,reviewed:confirmed.checked};
-        on_change({total,count:lines.length,problem,reviewed:result.reviewed});
+        }
+        const result={dx:lines,total};
+        on_change({total,count:lines.length,problem,warning:repeats.length?"Repeated lines":""});
         return {result,message,target};
     }
-    function refresh(verified=false) {
+    function refresh() {
         entries.forEach(({row,trash},i)=>{
             row.setAttribute("aria-label","Transaction "+(i+1));
             trash.setAttribute("aria-label","Delete transaction "+(i+1));
@@ -1072,7 +1078,6 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
             const ref=latest.number.value.trim();
             notice.querySelector("span").textContent=ref?"Transaction "+ref+" removed.":"Transaction removed.";
         }
-        confirmed.checked=verified;
         inspect();
     }
     add.onclick=()=>{
@@ -1089,17 +1094,13 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
         refresh();
         record.date.focus();
     };
-    rows.oninput=()=>{
-        confirmed.checked=false;
-        inspect();
-    };
-    confirmed.onchange=inspect;
+    rows.oninput=inspect;
     for(const item of dx){
         const record=entry(item);
         entries.push(record);
         rows.append(record.row);
     }
-    refresh(reviewed);
+    refresh();
     return {
         read(){
             const {result,message,target}=inspect();
@@ -1140,7 +1141,7 @@ function mount_studio(session_data,cloud) {
     const colors = [["#eae5ff","#6542b4"],["#daf3ee","#116b5f"],["#ffebd9","#a85318"],["#e2edff","#355da9"],["#fbe4ef","#a84470"],["#e3f2d8","#416d29"]];
     let opts = defaults(), data, source, sample, fiscal_start, fiscal_end, start_number, donors, all_lines;
     let tab = 0, sort_key = "", direction = 1, page = 1, page_size = 10, filter = "all", visible = [];
-    let selected = new Set(), addresses = new Map(), emails = new Map(), overrides = new Map(), reviewed = new Set();
+    let selected = new Set(), addresses = new Map(), emails = new Map(), overrides = new Map();
     const issued = new Set();
     let finalized = new Map(), draft_exports = new Map();
     let working_rows;
@@ -1286,17 +1287,9 @@ function mount_studio(session_data,cloud) {
     function log(items, mode) {
         return csv([["Name","Receipt Number","Receipt Filename","Total "+opts.currency,"Lines","Email","Address","Status","Period start","Period end","Issue date","Export"],
         ...items.map(d=>[d.qb_name,d.rx_number,(mode==="Draft"?"DRAFT_":"")+filename(d),d.total/100,d.dx.length,d.email,d.address,
-        d.flags.join(" / ")||"Ready",fiscal_start,fiscal_end,opts.issue_date,mode])]);
+        d.flags.join(" / ")||(d.duplicates.length?"Repeated lines":"Ready"),fiscal_start,fiscal_end,opts.issue_date,mode])]);
     }
-    function repeated(donor) {
-        const seen = new Set();
-        return donor.dx.filter(dx=>{
-            const key = JSON.stringify([dx.date,dx.tx_number,dx.purpose,dx.amount]);
-            if(seen.has(key)) return true;
-            seen.add(key);
-            return false;
-        });
-    }
+    const for_review=d=>!d.finalized&&(d.flags.length>0||d.duplicates.length>0);
     function rebuild() {
         const next=_get_donors_active(working_rows,fiscal_start,fiscal_end,start_number);
         const plan=ns_donations.number_plan(opts.number_template,year(),start_number,sample?[]:issued,
@@ -1312,9 +1305,8 @@ function mount_studio(session_data,cloud) {
             d.finalized=finalized.has(d.qb_name);
             d.email = emails.get(d.qb_name) ?? d.email;
             d.address = addresses.get(d.qb_name) ?? d.address;
-            d.duplicates = repeated(d);
+            d.duplicates = ns_donations.matching_lines(d.dx).map(i=>d.dx[i]);
             d.flags = [];
-            if (d.duplicates.length && !reviewed.has(d.qb_name)) d.flags.push("Repeated lines");
             if (d.dx.some(dx=>dx.amount<=0)) d.flags.push("Non-positive amount");
             if (d.dx.some(dx=>!dx.tx_number)) d.flags.push("Missing transaction number");
             d.no_email = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email);
@@ -1329,12 +1321,12 @@ function mount_studio(session_data,cloud) {
     const has_sample_rows=parsed=>parsed.rows.some(r=>r.email.toLowerCase().endsWith(".demo@example.com"));
     function snapshot(){
         return {data,source,sample,fiscal_start,fiscal_end,start_number,working_rows,donors,all_lines,
-            addresses,emails,overrides,reviewed,finalized,draft_exports,tab,selected,sort_key,direction,page,page_size,filter,
+            addresses,emails,overrides,finalized,draft_exports,tab,selected,sort_key,direction,page,page_size,filter,
             search:$("search").value,issue_date:opts.issue_date};
     }
     function restore(state){
         ({data,source,sample,fiscal_start,fiscal_end,start_number,working_rows,donors,all_lines,
-            addresses,emails,overrides,reviewed,finalized,draft_exports,tab,selected,sort_key,direction,page,page_size,filter}=state);
+            addresses,emails,overrides,finalized,draft_exports,tab,selected,sort_key,direction,page,page_size,filter}=state);
         $("search").value=state.search;
         opts.issue_date=state.issue_date;
         render();
@@ -1351,7 +1343,7 @@ function mount_studio(session_data,cloud) {
             fiscal_start=fs; fiscal_end=fe; start_number=opts.number_start;
             if(sample||!parsed)opts.issue_date=today();
             else if(previous.sample)opts.issue_date=parked?.issue_date??today();
-            addresses=new Map(); emails=new Map(); overrides=new Map(); reviewed=new Set();
+            addresses=new Map(); emails=new Map(); overrides=new Map();
             finalized=new Map(); draft_exports=new Map(); selected=new Set(); donors=[]; all_lines=[];
             if(parsed)rebuild();
             navigate(0);
@@ -1405,7 +1397,7 @@ function mount_studio(session_data,cloud) {
         sample_switch.setAttribute("aria-checked",String(sample));
         if(empty)return start_screen();
         root.querySelector(".utilities").append(import_button);
-        const need = donors.filter(d=>d.flags.length).length;
+        const need = donors.filter(for_review).length;
         $("nav").innerHTML = [["Receipts","ReceiptText"],["Transactions","Rows3"],["Review","ListChecks"]].map(([name,icon],i)=>
             `<button data-action="tab" data-tab="${i}" ${tab===i?'aria-current="page"':""}>${svg(icon)}${name}${i===2 && need+data.issues.length?`<span class="count">${need+data.issues.length}</span>`:""}</button>`).join("");
         $("nav").insertAdjacentHTML("beforeend",`<button data-action="delivery" aria-label="Issued receipts and email delivery">${svg("Archive")}Issued<span class="nav-extra"> &amp; delivery</span></button>`);
@@ -1433,10 +1425,10 @@ function mount_studio(session_data,cloud) {
         render_table();
     }
     function matches(d) {
-        if(tab===2 && filter!=="address" && !d.flags.length) return false;
+        if(tab===2 && filter!=="address" && !for_review(d)) return false;
         switch(filter) {
-            case "review": return d.flags.length>0;
-            case "ready": return !d.flags.length;
+            case "review": return for_review(d);
+            case "ready": return !d.finalized && !d.flags.length;
             case "email": return d.no_email;
             case "address": return !d.address;
             case "repeats": return d.duplicates.length>0;
@@ -1460,10 +1452,10 @@ function mount_studio(session_data,cloud) {
         const d = donors[item.id], checked = selected.has(d.id);
         const action = `<td class="col-actions">${icon_button("detail",(d.finalized?"View issued receipt for ":"Edit ")+d.qb_name,d.finalized?"Archive":"SquarePen")}</td>`;
         if(tab===1) return `<tr data-donor="${d.id}"><td>${item.date}</td><td class="code">${h(item.tx_number||"—")}</td><td class="wrap-text"><b>${h(d.qb_name)}</b></td><td class="wrap-text">${h(item.purpose||"Donation")}</td><td class="num amount">${money(item.amount)}</td>${action}</tr>`;
-        const state = d.finalized?"Issued":d.flags.length? (tab===2?d.flags[0]+(d.flags.length>1?" +"+(d.flags.length-1):""):"Needs review"):"Ready";
+        const state = d.finalized?"Issued":d.flags.length? (tab===2?d.flags[0]+(d.flags.length>1?" +"+(d.flags.length-1):""):"Needs review"):d.duplicates.length?"Repeated lines":"Ready";
         return `<tr data-donor="${d.id}" class="${checked?"selected":""}"><td class="check"><input type="checkbox" data-check="${d.id}" aria-label="Select ${h(d.qb_name)}" ${checked?"checked":""}></td>
         <td>${person(d)}</td><td class="code">${h(d.rx_number)}</td><td class="lines">${d.dx.length}</td>
-        <td class="num amount">${money(d.total)}</td>${activity_cells(d.activity)}<td class="status">${tag(!d.flags.length,state)}</td>${action}</tr>`;
+        <td class="num amount">${money(d.total)}</td>${activity_cells(d.activity)}<td class="status">${tag(!for_review(d),state)}</td>${action}</tr>`;
     }
     function targets() {
         const ids = selected.size?selected:new Set(visible.map(d=>d.id));
@@ -1485,7 +1477,7 @@ function mount_studio(session_data,cloud) {
         }
         if(sort_key) {
             const activity_sort=sort_key==="last_pdf_at"||sort_key==="last_email_at";
-            const value = d=>activity_sort?Date.parse(d.activity[sort_key]):sort_key==="count"?d.dx.length:sort_key==="status"?Number(!!d.flags.length):d[sort_key];
+            const value = d=>activity_sort?Date.parse(d.activity[sort_key]):sort_key==="count"?d.dx.length:sort_key==="status"?Number(for_review(d))+Number(d.flags.length>0):d[sort_key];
             visible.sort((a,b)=>{
                 const x=value(a), y=value(b);
                 if(activity_sort&&(isNaN(x)||isNaN(y)))return Number(isNaN(x))-Number(isNaN(y));
@@ -1498,7 +1490,7 @@ function mount_studio(session_data,cloud) {
         const head = is_tx?header("date","Date")+header("tx_number","Transaction no.")+header("qb_name","Donor")+header("purpose","Purpose")+header("amount","Amount","num"):
             '<th class="check"><input type="checkbox" id="check-all" aria-label="Select all matching donors"></th>'+header("qb_name","Donor")+header("rx_number","Receipt no.","code")+header("count","Lines","lines")+header("total","Amount","num")+
             header("last_pdf_at","Last PDF","last-pdf")+header("last_email_at","Last email","last-email")+header("status",tab===2?"Issue":"Status","status");
-        const all_good = tab===2 && filter==="all" && !donors.some(d=>d.flags.length) && !data.issues.length;
+        const all_good = tab===2 && filter==="all" && !donors.some(for_review) && !data.issues.length;
         $("table").innerHTML = size?`<table class="${is_tx?"table-lines":"table-donors"}"><thead><tr>${head}<th class="col-actions" aria-label="Open"></th></tr></thead><tbody>${visible.slice(start,end).map(row).join("")}</tbody></table>`:
             `<div class="empty">${svg(all_good?"CircleCheckBig":"Search")}<h3>${all_good?"Review complete":!donors.length?"No donations in this period":"No matching records"}</h3>${all_good?"All donor records have passed the data checks.":!donors.length?button("period","Change dates","","link"):button("clear","Clear search and filters","","link")}</div>`;
         if($("check-all")) {
@@ -1664,7 +1656,7 @@ function mount_studio(session_data,cloud) {
         const total=sum(data.rows,"amount");
         const details=[["Donation lines",data.rows.length],["Report rows skipped",data.summary_rows],
             ["Organization currency",opts.currency],["Imported total",money(total)],["QuickBooks total",data.report_total===null?"Not provided":money(data.report_total)],
-            ["After session edits",money(sum(working_rows,"amount"))],["Current period",money(sum(donors,"total"))],["Repeated lines retained",donors.reduce((n,d)=>n+d.duplicates.length,0)],
+            ["After session edits",money(sum(working_rows,"amount"))],["Current period",money(sum(donors,"total"))],["Lines with a match",donors.reduce((n,d)=>n+d.duplicates.length,0)],
             ["Donors without valid email",donors.filter(d=>d.no_email).length]];
         modal("Import report",`<div class="panel stack"><strong>${h(source)}</strong>${details.map(([l,v])=>`<div class="spread note">${l}<b>${v}</b></div>`).join("")}</div>
         ${data.issues.length?callout("Correct the source file and import it again before final export. Drafts use only the accepted rows.","warning")+data.issues.slice(0,30).map(i=>`<p><b>Line ${i.line}</b> · ${h(i.message)}</p>`).join(""):tag(true,"No import issues")}
@@ -1679,7 +1671,7 @@ function mount_studio(session_data,cloud) {
         ${field("start-no","Starting number",start_number,"number",'min="1" max="999999999" step="1" aria-describedby="sequence-help"')}
         <div class="spread number-sample"><span class="subtle">Next automatic receipt number</span><b id="sequence-example" aria-live="polite"></b></div>
         <p id="sequence-help">This is the lowest number to use for this batch. Keep the default (${h(opts.number_start)}) unless you need to continue from another system. For example, after 42, enter 43. Receipt Studio skips issued and cancelled numbers.</p>
-        <p>Numbers follow donors in alphabetical order. Changing the dates or starting number resets manual numbers and repeat checks. Your edits stay in this tab.</p>`,save_buttons("apply-period","Apply period","Check"));
+        <p>Numbers follow donors in alphabetical order. Changing the dates or starting number resets manual numbers. Your edits stay in this tab.</p>`,save_buttons("apply-period","Apply period","Check"));
         for(const id of ["start","end","start-no"])$(id).oninput=sequence_example;
         sequence_example();
     }
@@ -1707,7 +1699,7 @@ function mount_studio(session_data,cloud) {
         }
         if(fs!==fiscal_start||fe!==fiscal_end||n!==start_number) {
             if(fs!==fiscal_start||fe!==fiscal_end)finalized.clear();
-            fiscal_start=fs; fiscal_end=fe; start_number=n; overrides.clear(); reviewed.clear();
+            fiscal_start=fs; fiscal_end=fe; start_number=n; overrides.clear();
             rebuild(); navigate(tab);
         }else if(issued.size!==prior_count){rebuild();render();}
         dialog.close();
@@ -2033,9 +2025,15 @@ function mount_studio(session_data,cloud) {
             ${!staff&&!row.replaced_by_id&&!replaceable(row)?callout("Resolve pending or uncertain email delivery before reissuing.","warning"):""}`,
             button("back-delivery","Back to register")+`<div class="row" data-record="${row.id}">${button("get-pdf","Download PDF","Download")}${staff?button("view-email","Email history","Mail","btn primary"):replaceable(row)?button("reissue","Reissue","RotateCcw","btn primary"):""}</div>`,"detail");
     }
-    function receipt_payload(d,verified){
+    function receipt_payload(d){
         return {qb_name:d.qb_name,email:d.email,rx_number:d.rx_number,address:d.address,total:d.total,
-            reviewed:verified,dx:d.dx.map(({date,tx_number,amount,purpose})=>({date,tx_number,amount,purpose}))};
+            dx:d.dx.map(({date,tx_number,amount,purpose})=>({date,tx_number,amount,purpose}))};
+    }
+    function repeat_notice(items){
+        const affected=items.filter(d=>ns_donations.matching_lines(d.dx).length).length;
+        if(!affected)return "";
+        const subject=affected===1?"1 receipt has":count(affected,"receipt")+" have";
+        return callout(subject+" repeated donation lines. All matching lines count toward the total.","warning");
     }
     function address_notice(items){
         const missing=items.filter(d=>!d.address?.trim()).length;
@@ -2047,7 +2045,6 @@ function mount_studio(session_data,cloud) {
         const donor=edited(), {original,start,end}=draft;
         const settings=replacement_opts();
         if(!opts.has_signature)throw Error("Add an authorized signature in Receipt settings before reissuing.");
-        if(!donor.reviewed&&repeated(donor).length)throw Error("Confirm repeated transactions before reissuing.");
         if(donor.dx.some(dx=>dx.date>settings.issue_date))throw Error("A transaction falls after the replacement issue date.");
         const delta=donor.total-original.total;
         draft={donor,original,start,end,date:settings.issue_date};
@@ -2057,6 +2054,7 @@ function mount_studio(session_data,cloud) {
                 <div class="panel"><span class="subtle">New receipt</span><strong>${h(donor.rx_number)}</strong><span>${amount_label(donor.total,original.currency)}</span></div>
             </div><div class="spread"><b>${count(donor.dx.length,"transaction")}</b><span>Change ${delta>0?"+":""}${amount_label(delta,original.currency)}</span></div>
             ${donor.address?`<p class="record-address">${h(donor.address)}</p>`:address_notice([donor])}
+            ${repeat_notice([donor])}
             ${callout("Both versions will stay in the register. The original will be marked cancelled. You can email the replacement separately from Issued.")}
             ${checkbox("replacement-confirm","I reviewed the donations and available donor details and authorize cancelling the original and issuing this replacement.")}`,
             button("edit-replacement","Back to edits")+button("issue-replacement","Issue replacement","Check","btn primary"),"detail");
@@ -2073,7 +2071,7 @@ function mount_studio(session_data,cloud) {
                 donor.dx.every(line=>line.date>=fiscal_start&&line.date<=fiscal_end);
             const revised=current?ns_donations.update_lines(working_rows,donor,fiscal_start,fiscal_end):null;
             const payload={version:opts.version,currency:original.currency,confirm:true,replaces_id:original.id,fiscal_start:start,fiscal_end:end,issue_date:date,
-                items:[receipt_payload(donor,donor.reviewed)]};
+                items:[receipt_payload(donor)]};
             const content=cloud?await cloud.issue(payload,()=>{}):await api("issue",payload,true);
             remember([donor.rx_number]);
             archived.delete(serial(original.rx_number));
@@ -2085,8 +2083,6 @@ function mount_studio(session_data,cloud) {
                 overrides.set(donor.qb_name,donor.rx_number);
                 addresses.set(donor.qb_name,donor.address);
                 emails.set(donor.qb_name,donor.email);
-                if(donor.reviewed)reviewed.add(donor.qb_name);
-                else reviewed.delete(donor.qb_name);
                 selected.clear();rebuild();render();
             }
             show_activity();
@@ -2297,12 +2293,12 @@ function mount_studio(session_data,cloud) {
             current=value;
             const problem=current.problem ||
                 (issued.has(serial(val("rx"))) && (replacing||!sample)?"Number already issued":"");
-            $("edit-state").innerHTML=tag(!problem,problem||"Ready");
+            $("edit-state").innerHTML=tag(!problem&&!current.warning,problem||current.warning||"Ready");
             $("edit-total").textContent=amount_label(current.total,currency);
             $("edit-count").textContent=count(current.count,"donation line");
         }
         draft.editor=transaction_editor($("transactions"),{currency,dx:d.dx,fiscal_start:start,fiscal_end:end,
-            reviewed:replacing?!!d.reviewed:reviewed.has(d.qb_name),on_change:status,svg});
+            on_change:status,svg});
         $("rx").oninput=()=>status(current);
     }
     function edited() {
@@ -2329,8 +2325,6 @@ function mount_studio(session_data,cloud) {
         addresses.set(d.qb_name,d.address);
         emails.set(d.qb_name,d.email);
         overrides.set(d.qb_name,d.rx_number);
-        if(d.reviewed) reviewed.add(d.qb_name);
-        else reviewed.delete(d.qb_name);
         selected.clear(); rebuild(); render();
         return donors[d.id];
     }
@@ -2377,7 +2371,7 @@ function mount_studio(session_data,cloud) {
           <label class="checkline"><input type="radio" name="mode" id="draft-mode" checked>Draft PDFs for review</label>
           <label class="checkline"><input type="radio" name="mode" id="final" ${block?"disabled":""}>Final receipts for cash gifts without an advantage</label>
           ${block?callout(block):""}
-          <div id="confirm" class="stack" hidden>${address_notice(items)}
+          <div id="confirm" class="stack" hidden>${repeat_notice(items)}${address_notice(items)}
           ${checkbox("valid","I verified the available donor details, gift eligibility, signature and receipt numbers. I checked that these gifts haven’t already been receipted.")}
           <p>Issuing saves the PDFs and donor details in the register. No email is sent until you confirm it under Issued. The PDFs contain a signature image and have no document encryption or digital signature.</p></div>
           <div class="links">${treasurer?button("period","Receipt period","CalendarDays","link"):button("export-settings","Receipt settings","Settings","link")}${!sample && missing?button("review-tab","Review donors","ListChecks","link"):""}</div>
@@ -2404,7 +2398,7 @@ function mount_studio(session_data,cloud) {
                 await refresh_numbers();
                 if(items.some(d=>issued.has(serial(d.rx_number))))throw Error("A number has already been issued. Check Issued before continuing. For a different gift, open the donor and choose Next available.");
                 const payload={version:opts.version,currency:opts.currency,fiscal_start,fiscal_end,issue_date:opts.issue_date,confirm:true,
-                    items:items.map(d=>receipt_payload(d,reviewed.has(d.qb_name)))};
+                    items:items.map(receipt_payload)};
                 const result=cloud?await cloud.issue(payload,(completed,number)=>{
                     remember_issue(number);
                     progress.value=completed;
@@ -2453,7 +2447,7 @@ function mount_studio(session_data,cloud) {
         modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts before issuing the same gifts again.</p></div>
         <div><h3>Try sample data</h3><p>Turn Sample data on to practice with fictional donations. Turn it off to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Refreshing the page or signing out clears drafts.</p></div>
         <div><h3>Check the period and totals</h3><p>Use the calendar to choose inclusive dates and a starting number. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
-        <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update this session’s totals. Use Review to import addresses in bulk. A blank donor address does not block issuance. Ready refers to app checks only.</p></div>
+        <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update this session’s totals. Use Review to import addresses in bulk. Repeated lines count toward the total. You can issue with matching lines or a blank donor address. Ready refers to app checks only.</p></div>
         <div><h3>Last PDF and last email</h3><p>Last PDF shows the most recent export or download. Draft dates stay in this tab. Previewing alone leaves the date unchanged. Last email shows when the outgoing server last accepted the receipt. Dates use your local time.</p>
         <p>Prior means another active receipt matched the donor name, tax year and currency. Check that receipt in Issued before issuing again.</p></div>
         <div><h3>Correct a receipt</h3><p>Open Issued and select a number to review its saved transactions. Choose Reissue to prepare a replacement with a fresh number. Confirming it cancels the original and keeps both records. Email is a separate step.</p></div>

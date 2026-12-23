@@ -396,7 +396,6 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
 .tx-empty,.tx-removed{padding:10px 12px;font-size:.83rem;background:var(--soft);color:var(--muted);line-height:1.5}
 .tx-removed{padding-block:5px;border-radius:8px}
 .tx-removed span{overflow-wrap:anywhere}
-.tx-duplicates{display:grid;gap:10px}
 @container (max-width:595px){
  .tx-editor .tx-sheet{max-height:none;overflow:visible}
  .tx-columns{display:none}
