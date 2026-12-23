@@ -1,3 +1,4 @@
+const mail_providers={"google":{"name":"Google"},"microsoft":{"name":"Microsoft"},"gmail":{"name":"Gmail","host":"smtp.gmail.com"},"yahoo":{"name":"Yahoo Mail","host":"smtp.mail.yahoo.com"},"aol":{"name":"AOL","host":"smtp.aol.com"},"fastmail":{"name":"Fastmail","host":"smtp.fastmail.com"},"gmx":{"name":"GMX International","host":"mail.gmx.com"},"mailcom":{"name":"mail.com Premium","host":"smtp.mail.com"},"hostinger":{"name":"Hostinger Email","host":"smtp.hostinger.com"},"ionos":{"name":"IONOS Mail","host":"smtp.ionos.com"},"namecheap":{"name":"Namecheap Private Email","host":"mail.privateemail.com"},"zoho":{"name":"Zoho Mail","host":"smtp.zoho.com"},"zohopro":{"name":"Zoho Mail","host":"smtppro.zoho.com"},"zohoca":{"name":"Zoho Mail","host":"smtp.zohocloud.ca"},"zohoproca":{"name":"Zoho Mail","host":"smtppro.zohocloud.ca"},"zohoeu":{"name":"Zoho Mail","host":"smtp.zoho.eu"},"zohoproeu":{"name":"Zoho Mail","host":"smtppro.zoho.eu"},"resend":{"name":"Resend","host":"smtp.resend.com","user":"resend"},"sendgrid":{"name":"SendGrid","host":"smtp.sendgrid.net","user":"apikey"}};
 function authorize_mailbox(key,start,signal) {
     "use strict";
     const providers={
@@ -51,30 +52,61 @@ function authorize_mailbox(key,start,signal) {
     });
 }
 
+/* Suggest only known mailbox domains. An organization's own domain does
+   not identify its mail host. A deliberate selection always takes priority. */
+function suggested_provider(address) {
+    const parts=address.trim().toLowerCase().split("@");
+    if(parts.length!==2||!parts[0])return "";
+    const domains={
+        google:["gmail.com","googlemail.com"],
+        microsoft:["outlook.com","outlook.ca","hotmail.com","hotmail.ca","live.com","live.ca","msn.com"],
+        yahoo:["yahoo.com","yahoo.ca","yahoo.co.uk","ymail.com","rocketmail.com"],
+        aol:["aol.com","aim.com"],fastmail:["fastmail.com","fastmail.fm"],
+        gmx:["gmx.com","gmx.us"],mailcom:["mail.com"],zoho:["zoho.com","zohomail.com","zoho.eu"],
+        icloud:["icloud.com","mac.com","me.com"],proton:["proton.me","protonmail.com","pm.me","protonmail.ch"]
+    };
+    return Object.keys(domains).find(key=>domains[key].includes(parts[1]))||"";
+}
+const mail_instructions={
+    gmail:{help:"https://support.google.com/accounts/answer/185833",
+        guide:"Create a 16-character app password with Google 2-Step Verification. You can also choose Google sign-in above."},
+    yahoo:{help:"https://help.yahoo.com/kb/SLN15241.html",
+        guide:"Create an app password in Yahoo Account Security under External connections."},
+    aol:{help:"https://help.aol.com/articles/create-and-manage-app-password",
+        guide:"Create an app password in AOL Account Security."},
+    fastmail:{help:"https://www.fastmail.com/help/articles/360058752854/",
+        guide:"Create a Fastmail app password with Mail access. Use your primary account address."},
+    gmx:{help:"https://support.gmx.com/security/2fa/application-specific-passwords.html",
+        guide:"Enable external mail access and create an application-specific password in GMX Security Options."},
+    mailcom:{help:"https://support.mail.com/security/2fa/application-specific-passwords.html",
+        guide:"Use a Premium mailbox with external mail access enabled. Create an application-specific password in Security Options."},
+    hostinger:{help:"https://www.hostinger.com/support/how-to-create-an-app-password-for-hostinger-email/",
+        guide:"Open Mailboxes in hPanel and create a third-party app password if your plan supports it."},
+    ionos:{help:"https://www.ionos.com/help/email/using-webmail/email-activate-and-configure-two-step-verification/",
+        guide:"For Mail Basic or Business on smtp.ionos.com, enable two-step verification in Webmail and create an app password."},
+    namecheap:{help:"https://www.namecheap.com/support/knowledgebase/article.aspx/10816/2178/how-to-use-app-passwords-for-private-email/",
+        guide:"Enable SMTP in Private Email and create an app password in your security settings."},
+    zoho:{help:"https://www.zoho.com/mail/help/zoho-smtp.html",
+        guide:"Use the full mailbox address and generate an app password under Security in Zoho Accounts."},
+    resend:{help:"https://resend.com/docs/send-with-smtp",
+        guide:"Verify your domain in Resend. Create a sending-only key for that domain, then send yourself a test PDF after saving."},
+    sendgrid:{help:"https://www.twilio.com/docs/sendgrid/for-developers/sending-email/integrating-with-the-smtp-api",
+        guide:"Verify the sender or domain in SendGrid. Use a key with Mail Send permission, then send yourself a test PDF after saving."}
+};
+
 async function open_outgoing(org,user,call,choose) {
     "use strict";
     const picker=document.getElementById("picker");
     if(!(user.admin===true||org.admin===true)||picker.hidden||picker.querySelector("dialog[open]"))return;
-    const providers={
-        gmail:{name:"Google",host:"smtp.gmail.com",help:"https://support.google.com/accounts/answer/185833",
-            guide:"Turn on 2-Step Verification and create an app password in your Google Account."},
-        yahoo:{name:"Yahoo",host:"smtp.mail.yahoo.com",help:"https://help.yahoo.com/kb/SLN15241.html",
-            guide:"Create an app password in Yahoo Account Security under External connections."},
-        google:{name:"Google"},
-        microsoft:{name:"Microsoft"},
-        aol:{name:"AOL",host:"smtp.aol.com",help:"https://help.aol.com/articles/create-and-manage-app-password",
-            guide:"Create an app password in the sender's AOL account security settings."},
-        fastmail:{name:"Fastmail",host:"smtp.fastmail.com",help:"https://www.fastmail.com/help/articles/360058752854/",
-            guide:"In Fastmail, create an app password with Mail access for the sender's account."}
-    };
+    const providers=mail_providers;
     const copy=document.getElementById("outgoing-template").content.cloneNode(true);
     const dialog=copy.querySelector("dialog"), form=dialog.querySelector("form");
-    const {from,password,enabled,provider}=form.elements, fields=form.querySelector("fieldset");
+    const {from,password,enabled,provider,zoho}=form.elements, fields=form.querySelector("fieldset");
     const status=form.querySelector('[role="status"]'), error=form.querySelector('[role="alert"]');
     const cancel=form.querySelector("#outgoing-cancel"), submit=form.querySelector('[type="submit"]');
     const credential=form.querySelector("#outgoing-credential"), server=form.querySelector("#outgoing-server");
     const hint=form.querySelector("#outgoing-hint span"), help=form.querySelector("#outgoing-hint a");
-    const change=form.querySelector("#outgoing-change"), manual=form.querySelector("details");
+    const change=form.querySelector("#outgoing-change"), manual=form.querySelector(".outgoing-manual");
     const services=form.querySelectorAll("[data-service]"), guide=form.querySelector("#outgoing-guide");
     const current=form.querySelector("#outgoing-current"), actions=form.querySelector("#outgoing-actions");
     const confirm=form.querySelector("#outgoing-confirm"), disconnect=form.querySelector("#outgoing-disconnect");
@@ -122,73 +154,100 @@ async function open_outgoing(org,user,call,choose) {
     const matches=key=>configured&&key===original&&sender.toLowerCase()===from.value.trim().toLowerCase();
     const ready=key=>settings[key+"Ready"]===true;
     const account={version:org.version,revision:settings.revision};
-    const can_test=()=>!test_row.hidden&&matches(manual.open?provider.value:original)&&
-        !password.value&&enabled.checked===settings.enabled;
+    const selected=()=>provider.value==="zoho"?zoho.value:provider.value;
+    const can_test=()=>!test_row.hidden&&matches(selected())&&!password.value&&enabled.checked===settings.enabled;
+    for(const [key,service] of Object.entries(providers)) {
+        if(key.startsWith("zoho"))zoho.add(new Option(service.host,key));
+    }
     from.value=sender;
-    if(existing.host)provider.value=original;
+    let automatic=!configured&&!settings.revision;
+    provider.value=automatic?suggested_provider(sender):original.startsWith("zoho")?"zoho":original;
+    if(original.startsWith("zoho"))zoho.value=original;
     enabled.checked=settings.enabled===true;
     fields.disabled=fields.hidden=false;
     status.hidden=true;
     if(configured) {
         current.hidden=false;
-        current.querySelector("strong").textContent=existing.name+(existing.host?" SMTP":"")+" connected. Donor emails "+(settings.enabled?"on.":"paused.");
+        current.querySelector("strong").textContent=existing.name+" connected. Donor emails "+(settings.enabled?"on.":"paused.");
         current.querySelector("p").textContent=sender;
         confirm.querySelector("strong").textContent=sender;
         test_row.hidden=!(user.account&&sender&&settings.revision>0);
         review.querySelector("#outgoing-test-from").textContent=sender;
         review.querySelector("#outgoing-test-to").textContent=user.account;
     }
-    const pending_setup=[];
-    for(const button of services) {
-        const key=button.dataset.service;
-        if(!ready(key)) {
-            button.disabled=true;
-            button.querySelector("small").hidden=false;
-            pending_setup.push(providers[key].name);
+    for(const button of services)button.onclick=()=>save(button.dataset.service,true);
+    function guidance() {
+        switch(provider.value) {
+            case "":return "For a custom domain, choose the service that hosts your email.";
+            case "google":return ready("google")?"Use the primary address of your Gmail or Workspace account.":
+                "Google sign-in needs site owner setup. If your account supports app passwords, choose Gmail under Use an app password.";
+            case "microsoft":return ready("microsoft")?
+                "Sign in with your primary Outlook, Hotmail or Microsoft 365 address. Receipt Studio requests permission to send mail and verify your address.":
+                user.admin?"Set up Microsoft sign-in once to connect Outlook, Hotmail and Microsoft 365 accounts.":
+                    "Ask the Receipt Studio owner to enable Microsoft sign-in for Outlook, Hotmail and Microsoft 365.";
+            case "zoho":return "Choose the exact server shown in Zoho Mail under Mail Accounts. It depends on the plan and data centre.";
+            case "icloud":case "proton":return (provider.value==="icloud"?"iCloud Mail":"Proton Mail")+
+                " requires SMTP port 587, which this website cannot use. Choose another mailbox or download the PDFs and send them yourself.";
+            case "other":return "Ask your email administrator which provider hosts your mailbox. If it isn’t listed, you can use a verified domain with Resend or SendGrid, or send downloaded PDFs yourself.";
+            default:return "";
         }
-        button.onclick=()=>save(key,true);
     }
-    const pending_hint="The Receipt Studio owner must finish "+pending_setup.join(" and ")+" setup.";
     function update() {
         if(pending||!active())return;
-        const service=providers[provider.value], saved=matches(provider.value);
+        const key=selected(), service=providers[key], saved=matches(key);
+        const oauth=key==="google"||key==="microsoft", smtp=!!service?.host;
+        const connect=oauth&&ready(key);
         for(const button of services) {
-            const key=button.dataset.service;
-            button.querySelector("span").textContent=(matches(key)?"Reconnect with ":"Connect with ")+providers[key].name;
+            button.hidden=button.disabled=!connect||key!==button.dataset.service;
+            if(!button.hidden)button.querySelector("span").textContent=(saved?"Reconnect with ":"Connect with ")+service.name;
         }
-        const guidance=pending_setup.length?pending_hint+" You can use an app password under Advanced settings.":
-            "Sign in with your primary Gmail, Google Workspace, Outlook, Hotmail or Microsoft 365 address.";
-        guide.textContent=configured&&pending_setup.length<2?"Connecting another account replaces the saved connection."+
-            (pending_setup.length?" "+pending_hint:""):guidance;
-        change.hidden=!configured||!manual.open||saved;
-        provider.disabled=password.disabled=!manual.open;
-        password.required=manual.open&&!saved&&(enabled.checked||configured);
-        if(!manual.open)password.value="";
-        server.textContent="Uses "+service.host+" on port 465 with TLS.";
-        credential.firstElementChild.textContent=service.name+" app password";
-        password.placeholder=saved?"Leave blank to keep saved password":
-            password.required?"Required to connect":"Optional while delivery is off";
-        hint.textContent=saved?"Enter a new app password only to replace the saved one.":service.guide;
-        help.href=service.help;
-        help.textContent=service.name+" instructions";
-        const can_save=manual.open||matches(original);
-        submit.hidden=submit.disabled=!can_save;
-        submit.textContent=manual.open&&password.value?"Verify and save":"Save settings";
-        enabled.disabled=!manual.open&&pending_setup.length===2&&!configured;
-        const changed=configured&&enabled.checked!==settings.enabled;
-        form.querySelector("#outgoing-policy").textContent=enabled.checked?
-            (changed?"Save to allow sending. ":"")+"Nothing is sent automatically. Admins and Treasurers review recipients and confirm delivery under Issued. Staff can resend a previously sent receipt to its saved address.":
-            (changed?"Save to pause sending and resending. ":"Sending and resending are paused. ")+
-            "You can still issue and download PDFs, and test a connected mailbox. Invitations and password resets are unaffected.";
+        form.querySelector(".outgoing-services").hidden=!connect;
+        form.querySelector(".mail-disclosure").hidden=!connect||key!=="google";
+        form.querySelector("#outgoing-microsoft").hidden=key!=="microsoft"||connect||!user.admin;
+        guide.textContent=saved&&connect?"":guidance();
+        guide.hidden=!guide.textContent;
+        zoho.disabled=zoho.parentElement.hidden=provider.value!=="zoho";
+        manual.hidden=password.disabled=!smtp;
+        password.required=smtp&&!saved;
+        if(smtp) {
+            const info=mail_instructions[provider.value], label=service.user?"API key":"app password";
+            server.textContent=service.host+" · Port 465 · TLS";
+            credential.firstElementChild.textContent=service.name+" "+label;
+            password.placeholder=saved?"Leave blank to keep the saved "+label:service.user?"Sending API key":"App password only";
+            hint.textContent=saved?"Only enter a value to replace the saved "+label+".":info.guide;
+            help.href=info.help;
+            help.textContent="Setup instructions";
+        } else password.value="";
+        const available=connect||smtp||saved;
+        change.hidden=!configured||!available||saved;
+        const dirty=!saved||password.value||enabled.checked!==settings.enabled;
+        submit.hidden=submit.disabled=!(smtp||saved)||!dirty;
+        cancel.textContent=dirty?"Cancel":"Done";
+        submit.textContent=smtp&&(!saved||password.value)?"Verify and save":"Save settings";
+        form.querySelector(".outgoing-delivery").hidden=enabled.disabled=!available;
+        const policy=form.querySelector("#outgoing-policy");
+        policy.textContent=enabled.checked?"Each delivery requires confirmation. Staff can only resend to the original recipient.":
+            "You can still issue PDFs and test this mailbox. Invitations and password resets are unaffected.";
         test.disabled=!can_test();
         test_row.querySelector("small").hidden=!test.disabled;
     }
-    from.oninput=provider.onchange=()=>{
-        /* A password entered for one address or provider cannot follow an edit. */
+    function changed() {
+        /* A credential is valid only for the address and endpoint where
+           the administrator entered it, including a specific Zoho region. */
         password.value=error.textContent="";
         update();
+    }
+    from.oninput=()=>{
+        if(automatic)provider.value=suggested_provider(from.value);
+        changed();
     };
-    enabled.onchange=password.oninput=manual.ontoggle=update;
+    provider.onchange=()=>{
+        automatic=!provider.value;
+        zoho.value="";
+        changed();
+    };
+    zoho.onchange=()=>{automatic=false;changed();};
+    enabled.onchange=password.oninput=update;
     update();
 
     function confirmation(panel,focus) {
@@ -239,11 +298,15 @@ async function open_outgoing(org,user,call,choose) {
     form.onsubmit=event=>{
         event.preventDefault();
         if(fields.hidden||pending)return;
-        if(manual.open||matches(original))save(manual.open?provider.value:original);
+        const key=selected();
+        if(!submit.disabled)save(key);
+        else if(matches(key))return;
+        else if(key==="google"||key==="microsoft")save(key,true);
     };
     async function save(key,connect=false,removing=false) {
         if(pending||!active()||!review.hidden||removing===confirm.hidden)return;
-        if(connect&&!ready(key))return;
+        if(!removing&&(key!==selected()||!Object.hasOwn(providers,key)))return;
+        if(connect&&(!ready(key)||providers[key].host))return;
         update();
         if(!removing&&!from.reportValidity())return;
         if(connect||removing)password.value="";
@@ -252,7 +315,7 @@ async function open_outgoing(org,user,call,choose) {
             if(password.value&&!password.value.trim()) {
                 password.value="";
                 update();
-                error.textContent="Enter an app password or leave the field empty.";
+                error.textContent=providers[key].user?"Enter a sending API key.":"Enter an app password.";
                 password.focus();
                 return;
             }

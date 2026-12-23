@@ -11,11 +11,9 @@ header{background:white;border-bottom:1px solid var(--rule)}
 .badge .i{width:24px;height:24px}
 main{margin:clamp(24px,6vh,80px) auto}
 .entry,section,a{background:white;border-radius:16px;border:1px solid var(--rule);box-shadow:0 4px 18px #211b4905}
-.entry{width:min(440px,92%);overflow:hidden}
-.hero{display:grid;place-items:center;padding:14px 0;background:radial-gradient(ellipse at 50% 44%,#fff9,transparent 64%),linear-gradient(112deg,#f3f2fc,#ebe8fc);border-bottom:1px solid #e6e3f6}
-.art{width:100%;height:auto;max-height:116px;object-fit:contain}
+.entry{width:min(440px,92%)}
 main form{display:grid;gap:17px;min-width:0}
-.entry form{padding:clamp(20px,5vw,32px)}
+.entry form{grid-template-columns:minmax(0,1fr);padding:clamp(20px,5vw,32px)}
 h1{font-size:clamp(1.48rem,3vw,1.9rem);letter-spacing:-.045em;line-height:1.24}
 h2{font-size:1.14rem;letter-spacing:-.025em;margin-bottom:10px}
 p,small{color:#626a80;font-size:.93rem;overflow-wrap:anywhere}
@@ -54,7 +52,7 @@ legend{padding:0 0 8px}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;flex-shrink:0}
 .pill{background:#e6f7ef;color:#107154;padding:3px 9px;border-radius:14px;font-size:.8rem}
 .pill.disabled{background:#fff3da;color:#985608}
-@media(max-width:500px){.top{min-height:66px}.identity{font-size:1.1rem;gap:7px}.brand{width:44px}section{padding:16px 15px 3px}.entry .art{max-height:100px}summary{gap:7px}summary .i{display:none}}
+@media(max-width:500px){.top{min-height:66px}.identity{font-size:1.1rem;gap:7px}.brand{width:44px}section{padding:16px 15px 3px}summary{gap:7px}summary .i{display:none}}
 
 [hidden]{display:none!important}
 .studio-info{display:flex;justify-content:center;flex-wrap:wrap;gap:10px 21px;padding:0 16px 24px;font-size:.88rem}
@@ -145,8 +143,11 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #outgoing-org{margin-top:2px;font-weight:500}
 #outgoing-mail form,#outgoing-mail fieldset,#outgoing-mail .outgoing-manual{grid-template-columns:minmax(0,1fr);gap:14px}
 #outgoing-mail input,#outgoing-mail label{min-width:0}
-#outgoing-mail select{width:100%;min-width:0;padding:10px 8px;border-radius:9px;border:1px solid #dce0e9;min-height:43px;background:white;color:inherit;font-family:inherit;font-weight:400;font-size:1rem}
-#outgoing-mail .outgoing-manual small{margin-top:-9px}
+#outgoing-mail select{cursor:pointer;text-overflow:ellipsis;width:100%;min-width:0;padding:10px 8px;border-radius:9px;border:1px solid #dce0e9;min-height:43px;background:white;color:inherit;font-family:inherit;font-weight:400;font-size:1rem}
+#outgoing-mail .outgoing-manual small{line-height:1.5}
+#outgoing-mail #outgoing-server{font-size:.78rem}
+#outgoing-mail #outgoing-microsoft ol{display:grid;gap:8px;margin:0 0 12px;padding-left:20px;font-size:.87rem;color:#515875;overflow-wrap:anywhere}
+#outgoing-mail #outgoing-microsoft code{font-size:.82rem;color:#363452}
 #outgoing-mail small,#outgoing-mail fieldset p{font-size:.86rem;line-height:1.45}
 #outgoing-mail a{display:inline;border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 #outgoing-mail #outgoing-change{color:#83500d;background:#fff5df;padding:9px 13px;border-radius:9px}
@@ -164,18 +165,14 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 @media(max-width:500px){
     #outgoing-mail input::placeholder{font-size:.85rem}
     #outgoing-mail form,#outgoing-mail fieldset,#outgoing-mail .outgoing-manual{gap:12px}
-    #outgoing-mail .outgoing-manual small{margin-top:-6px}
 }
 #outgoing-mail .outgoing-services,#outgoing-mail .outgoing-manual{display:grid;gap:9px}
-#outgoing-mail .outgoing-services button{display:grid;grid-template-columns:21px minmax(0,1fr) auto;align-items:center;text-align:left;gap:10px;padding:12px 15px}
+#picker #outgoing-mail .outgoing-services button{width:100%;gap:10px;padding:12px 15px;border-color:#d6d0e9}
 #outgoing-mail .outgoing-services button:hover:enabled{background:#faf9ff;border-color:#a996f2}
-#outgoing-mail .outgoing-services button:disabled{cursor:default;background:#f8f9fc;opacity:1;color:#576077}
-#outgoing-mail .outgoing-services small{font-size:.78rem;font-weight:500;color:#865510}
 #outgoing-mail #outgoing-guide{margin-top:-5px}
 #outgoing-mail details{border-bottom:1px solid var(--rule)}
 #outgoing-mail summary{padding:11px 0;font-size:.92rem}
-#outgoing-mail summary span{font-size:.8rem;color:#626a80;font-weight:400}
-#outgoing-mail .outgoing-manual{padding:2px 0 14px}
+#outgoing-mail .outgoing-manual{min-width:0;padding:0 0 2px}
 #outgoing-current{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:10px 13px;gap:6px 10px;border-radius:10px;background:#ebf8f3}
 #outgoing-current div{min-width:0;flex:1 1 160px}
 #outgoing-current strong{font-size:.86rem;color:#0c7054}
@@ -194,8 +191,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;
 #outgoing-confirm p{margin:10px 0 18px}
 #outgoing-mail #outgoing-remove{background:#b12a42;color:white;border-color:#a22942}
 @media(max-width:430px){
-    #outgoing-mail .outgoing-services button{grid-template-columns:21px minmax(0,1fr);gap:0 9px;padding:10px 12px}
-    #outgoing-mail .outgoing-services small{grid-column:2}
+    #picker #outgoing-mail .outgoing-services button{padding:10px 12px}
     #outgoing-mail summary{gap:7px}
     #outgoing-confirm button,#outgoing-test-actions button,#outgoing-current #outgoing-test{width:100%}
     #outgoing-mail{padding-block:15px}
