@@ -729,7 +729,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             if (!Number.isSafeInteger(dx.amount) || !Number.isSafeInteger(total + dx.amount))
                 throw new Error("Donation values must be representable in whole cents.");
             total += dx.amount;
-            if (opts.official && dx.amount <= 0) throw new Error("Review non-positive gifts before issuing a receipt.");
+            if (opts.official && dx.amount <= 0) throw new Error("Review non-positive donations before issuing a receipt.");
             for (const field of [dx.date, dx.tx_number, dx.purpose]) measure(single(field), 9);
         }
         if (total !== donor.total) throw new Error("The receipt total differs from its donation lines.");
@@ -817,6 +817,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         _validate_receipt(donor, opts);
         const code = normalize_currency(opts.currency);
         const currency = amount => format_money(amount, code);
+        const total = currency(donor.total);
         const doc = await PDFDocument.create();
         const resources = await assets(doc, opts);
         const pages = [];
@@ -965,19 +966,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             }
             y = Math.max(field_y, addr_end) + 10;
             if (y > 560) throw new Error("The charity or donor details are too long for the receipt. Check the name and address fields.");
-            box(left, y, span, 57, faint);
-            const columns = [
-                ["TOTAL GIFTS", currency(donor.total), ink],
-                ["ADVANTAGE", "None (" + currency(0) + ")", ink],
-                ["ELIGIBLE AMOUNT (" + code + ")", currency(donor.total), accent]
-            ];
-            columns.forEach(([label, value, fill], i) => {
-                const x = left + 14 + i * span / 3;
-                if (i) box(x - 14, y + 12, 0.7, 33, rule);
-                text(label, x, y + 19, 8, "B", muted);
-                text(value, x, y + 41, fit(value, span / 3 - 22, i === 1 ? 12 : 16, "B", label), "B", fill);
-            });
-            y += 86;
+            const summary = "Total donations (" + code + ")";
+            const amount_width = span - measure(summary, 11, "B") - 40;
+            box(left, y, span, 42, faint);
+            box(left, y, 3, 42, accent);
+            text(summary, left + 14, y + 25, 11, "B", blue);
+            text(total, right - 10, y + 27, fit(total, amount_width, 16, "B", summary), "B", accent, "right");
+            y += 71;
             text("Donation details", left, y, 13, "B");
             text(count + (count === 1 ? " entry" : " entries"), right, y, 9, "R", muted, "right");
             y += 12;
@@ -1046,11 +1041,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             for (const part of parts) donation_row(part, layout.padding);
         });
 
-        const total = currency(donor.total);
         const total_size = fit(total, 113, 11, "B", "Total");
         const total_y = y + total_offset;
         const total_x = right - 10 - measure(total, total_size, "B") - 16;
-        text("Total gifts", total_x, total_y, 10, "B", ink, "right");
+        text("Total donations", total_x, total_y, 10, "B", ink, "right");
         text(total, right - 10, total_y, total_size, "B", ink, "right");
         text(thanks, left, thanks_y, fit(thanks, span, 10, "R", "Thank-you message"), "R", blue);
         if (opts.official) image("signature", left, signer_y - 68, 149, 42);
@@ -2122,7 +2116,7 @@ function mount_studio(session_data,cloud) {
             <p>Importing replaces <b>${h(current.source)}</b> and its edits${synced?" across your devices":""}, including any address updates. The files won’t be combined.</p>
             ${incoming?checkbox("confirm-replace","Replace my current draft and discard its edits."):""}</div></div>`:
             `<p>${sample?"Importing your report turns off Sample data. ":""}Each CSV opens as a new draft. Imports don’t merge.</p>`;
-        return warning+`<p>Issued receipts and email history stay in the register. Receipt Studio checks for duplicate receipt numbers. Check the register yourself for gifts already on a receipt.</p>`;
+        return warning+`<p>Issued receipts and email history stay in the register. Receipt Studio checks for duplicate receipt numbers. Check the register for donations already included on a receipt.</p>`;
     }
     async function read_file(file,date_order="",example="") {
         if(!file) return;
@@ -3045,11 +3039,11 @@ function mount_studio(session_data,cloud) {
         modal(sample?"Export drafts":"Issue or export receipts",`<div class="panel stack"><div class="spread"><strong>${count(items.length,"receipt")}</strong><strong>${amount_label(sum(items,"total"))}</strong></div>
           <div class="note">${many?"One PDF per donor. Downloads include a ZIP with a CSV log.":h(items[0].qb_name)+" · "+h(items[0].rx_number)}<br>${fiscal_start} – ${fiscal_end} · Issue date ${opts.issue_date}</div></div>
           <label class="checkline"><input type="radio" name="mode" id="draft-mode" checked>Draft PDFs for review</label>
-          <label class="checkline"><input type="radio" name="mode" id="final" ${block?"disabled":""}>Final receipts for cash gifts without an advantage</label>
+          <label class="checkline"><input type="radio" name="mode" id="final" ${block?"disabled":""}>Final receipts for cash donations where the donor received no benefit in return</label>
           ${block?callout(block):""}
           <div id="confirm" class="stack" hidden>${repeat_notice(items)}${address_notice(items)}
           ${issuance_panel()}
-          ${checkbox("valid","I verified the available donor details, gift eligibility, signature and receipt numbers. I checked that these gifts haven’t already been receipted.")}
+          ${checkbox("valid","I verified the available donor details, signature and receipt numbers. I confirmed that each donation is eligible and has no previous receipt.")}
           <p>All final PDFs are saved in Issued &amp; delivery. Choose email to send each donor their own PDF without downloading it.</p></div>
           <div class="links">${treasurer?button("period","Receipt period","CalendarDays","link"):button("export-settings","Receipt settings","Settings","link")}${!sample && missing?button("review-tab","Review donors","ListChecks","link"):""}</div>
           <div hidden id="progress"><progress max="${items.length}" value="0"></progress><p id="progress-text" role="status"></p></div>`,
@@ -3083,7 +3077,7 @@ function mount_studio(session_data,cloud) {
                 const progress=$("progress").querySelector("progress");
                 if(!cloud) progress.removeAttribute("value");
                 await refresh_numbers();
-                if(items.some(d=>issued.has(serial(d.rx_number))))throw Error("A number has already been issued. Check Issued before continuing. For a different gift, open the donor and choose Next available.");
+                if(items.some(d=>issued.has(serial(d.rx_number))))throw Error("A number has already been issued. Check Issued before continuing. For a different donation, open the donor and choose Next available.");
                 const payload={version:opts.version,currency:opts.currency,fiscal_start,fiscal_end,issue_date:opts.issue_date,confirm:true,
                     items:items.map(receipt_payload)};
                 const result=await issue_receipts(payload,mode,(completed,number)=>{
@@ -3137,7 +3131,7 @@ function mount_studio(session_data,cloud) {
         }
     }
     function help() {
-        modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts before issuing the same gifts again.</p></div>
+        modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts to avoid issuing a second receipt for the same donation.</p></div>
         <div><h3>Try sample data</h3><p>Turn Sample data on to practice with fictional donations. Turn it off to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Sample edits stay in this tab.</p></div>
         ${synced?"<div><h3>Continue on another device</h3><p>Each account has one private draft per organization. Choose Save changes after editing a donor. Wait for Draft saved, then sign in with the same email and open this organization. Clearing or replacing a draft applies across devices. Sample data is never saved.</p></div>":""}
         <div><h3>Check the period and totals</h3><p>Use the calendar to choose inclusive dates and a starting number. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
@@ -3148,7 +3142,7 @@ function mount_studio(session_data,cloud) {
         <div><h3>Correct a receipt</h3><p>Open Issued and select a number to review its saved transactions. Choose Reissue to prepare a replacement with a fresh number. Confirming it cancels the original and keeps both records. Email is a separate step.</p></div>
         <div><h3>Issue or export receipts</h3><p>Choose selected donors or all matching donors across pages. In Transactions, each receipt includes all lines for that donor in the period. Drafts are for review only.</p>
         <p>For final receipts, review the sender and recipients. Issue &amp; email sends the saved PDFs directly. Issue &amp; download saves a copy on your device. Issue only keeps the PDFs in the register for later. You can email a saved receipt from Issued &amp; delivery without issuing it again.</p></div>
-        ${callout("Only cash gifts without an advantage are supported. PDFs contain a signature image and have no document encryption or digital signature.")}`,
+        ${callout("Only issue final receipts for cash donations where the donor received no benefit in return. PDFs contain a signature image and have no document encryption or digital signature.")}`,
         button("sample-csv","Sample CSV","Download")+button("close","Done","","btn primary"));
     }
     function reset() {
