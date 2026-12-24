@@ -389,8 +389,8 @@ async function open_team(org,user,call) {
     const label=value=>value[0].toUpperCase()+value.slice(1);
     const privileges={
         staff:"Staff can view records, download receipts and resend a previously emailed receipt to the address on file. They can’t edit records, issue receipts or manage settings.",
-        treasurer:"Treasurers have all Staff permissions and can edit donor details, import and edit donations, issue or replace receipts and email them in bulk. They can’t manage people or settings.",
-        admin:"Admins have all Treasurer permissions and can manage Staff and Treasurer access, receipt settings and outgoing email. Only the site owner can change Admin access."
+        treasurer:"Treasurers have all Staff permissions and can edit donor details, import and edit donations, issue or replace receipts and email them in bulk. They can’t manage people or settings. Admins and the site owner can edit Treasurer drafts.",
+        admin:"Admins have all Treasurer permissions and can edit Treasurer drafts, void issued receipts and manage Staff and Treasurer access, receipt settings and outgoing email. Only the site owner can change Admin access."
     };
     function describe_role(){
         const summary=get("#team-role-summary");
@@ -408,6 +408,8 @@ async function open_team(org,user,call) {
             ["Edit donor details","treasurer"],
             ["Issue or replace signed receipts","treasurer"],
             ["Send receipts for the first time or in bulk","treasurer"],
+            ["Open and edit a Treasurer’s saved draft","admin"],
+            ["Void issued receipts","admin"],
             ["Edit templates, numbering, logo and signature","admin"],
             ["Configure outgoing email","admin"],
             ["Manage Staff and Treasurer access","admin"]

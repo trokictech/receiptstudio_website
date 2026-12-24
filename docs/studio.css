@@ -298,6 +298,14 @@ progress{accent-color:var(--accent);width:100%}
 #sync-alert{margin:0 0 18px;align-items:center;flex-wrap:wrap}
 #sync-reason{flex:1 1 240px}
 #sync-alert .link{min-height:30px}
+#draft-picker{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:-6px 0 18px;font-size:.86rem}
+#draft-picker label{font-weight:600;margin-right:4px}
+#draft-picker select{width:auto;max-width:min(420px,calc(100% - 98px));min-width:0;text-overflow:ellipsis;min-height:36px}
+#draft-picker #draft-hint{color:var(--muted);font-size:.82rem}
+#draft-picker #draft-hint:empty{display:none}
+.mailbox .record-actions .void-link,.record-buttons .void-link{color:#b32d42;margin-left:9px}
+.mailbox:has(.void-link){width:min(1080px,96vw)}
+@media(max-width:500px){.mailbox .record-actions .void-link{margin-left:5px}}
 @media(max-width:840px){.workspace-bar:has(#sync-status){flex-wrap:wrap}.workspace-bar:has(#sync-status) .actions{flex-wrap:wrap;justify-content:space-between}.workspace-bar:has(#sync-status) #operator{display:none}}
 .workspace-bar+.titlebar{margin-top:21px}
 .identity img{max-height:44px;object-fit:contain;width:64px}

@@ -1156,7 +1156,7 @@ if(typeof module!=="undefined"&&module.exports)module.exports={annual_days,start
        transaction details, signatures and pagination intact. The top 33 pt
        are reserved above the letterhead on every Receipt Studio page. */
     async function _cancelled_pdf(bytes, replaced_by_number) {
-        const label = "Replaced by receipt no. " + reference_number(replaced_by_number);
+        const label = replaced_by_number === null ? "VOID" : "Replaced by receipt no. " + reference_number(replaced_by_number);
         const doc = await PDFDocument.load(bytes, { updateMetadata: false });
         const font = embed_font(doc.context, fonts.B);
         doc.setTitle("CANCELLED - " + (doc.getTitle() || "Donation receipt"));
@@ -1872,6 +1872,7 @@ function mount_studio(session_data,cloud) {
     const treasurer=!!cloud&&role==="treasurer";
     const staff=!!cloud&&!admin&&!treasurer;
     const synced=!!cloud&&!staff&&session_data.draft_sync===true;
+    const manages_drafts=synced&&admin&&session_data.admin_drafts===true;
     if(!cloud)window.addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
     const defaults=(saved=profile)=>({number_template:ns_donations.default_template,number_start:1,receipt_year_start:"01-01",...saved,currency:ns_donations.normalize_currency(saved.currency),issue_date:today()});
     const labels = ["Donation receipts", "Transactions", "Review"];
@@ -1881,6 +1882,7 @@ function mount_studio(session_data,cloud) {
     let selected = new Set(), addresses = new Map(), emails = new Map(), overrides = new Map();
     const issued = new Set();
     let archived_tests = new Set();
+    const voided_numbers=new Set();
     let periods = new Map(), finalized = new Map(), draft_exports = new Map(), repeat_reviews = new Map();
     let working_rows;
     const serial = number => number.toUpperCase();
@@ -1893,6 +1895,7 @@ function mount_studio(session_data,cloud) {
     const donor_key=(name,tax,currency)=>JSON.stringify([name,tax,currency]);
     const draft_key=d=>JSON.stringify([fiscal_start,fiscal_end,d.qb_name,d.rx_number]);
     function add_activity(row){
+        if(row.voided_at){voided_numbers.add(serial(row.rx_number));return;}
         if(row.replaced_by_id)return;
         const code=ns_donations.normalize_currency(row.currency);
         const record={rx_number:row.rx_number, qb_name:row.qb_name, tax_year:row.tax_year, currency:code,
@@ -2047,6 +2050,10 @@ function mount_studio(session_data,cloud) {
         for(const d of next){
             d.original = finalized.get(d.qb_name) || overrides.get(d.qb_name) || plan.next();
             d.rx_number = d.original;
+            if(!sample&&voided_numbers.has(serial(d.rx_number))){
+                finalized.delete(d.qb_name);
+                overrides.set(d.qb_name,d.rx_number);
+            }
         }
         donors=next;
         all_lines = [];
@@ -2060,6 +2067,7 @@ function mount_studio(session_data,cloud) {
             const review=repeat_reviews.get(d.qb_name);
             d.repeat_review=review && review===repeat_review_key(d.dx,matches)?review:"";
             d.flags = [];
+            if(!sample&&voided_numbers.has(serial(d.rx_number)))d.flags.push("Voided");
             if (d.dx.some(dx=>dx.amount<=0)) d.flags.push("Non-positive amount");
             if (d.dx.some(dx=>!dx.tx_number)) d.flags.push("Missing transaction number");
             d.no_email = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email);
@@ -2092,6 +2100,17 @@ function mount_studio(session_data,cloud) {
         render();
     }
     let store=null, sync_ready=false, sync_state="", sync_message="", last_view="", clearing=false;
+    let draft_owner="", owner_view=null, treasurer_drafts=[];
+    function draft_options(){
+        if(!manages_drafts||!$("draft-owner"))return;
+        const select=$("draft-owner");
+        select.replaceChildren(new Option("My draft",""));
+        for(const entry of treasurer_drafts)select.add(new Option("Treasurer · "+entry.email,entry.owner));
+        select.value=draft_owner;
+        select.disabled=!treasurer_drafts.length;
+        $("draft-picker").hidden=sample||!sync_ready;
+        $("draft-hint").textContent=draft_owner?"Edits here update the Treasurer’s draft.":"";
+    }
     const view_key=()=>JSON.stringify([tab,page,page_size,filter,sort_key,direction,$("search").value]);
     function sync_notice(state,details=""){
         if(!synced||!root.isConnected)return;
@@ -2102,7 +2121,7 @@ function mount_studio(session_data,cloud) {
         status.dataset.state=state;
         status.textContent=saved?"Draft saved":state==="saving"?(clearing?"Clearing…":"Saving draft…"):
             state==="loading"?"Opening draft…":failed?(!sync_ready?"Draft unavailable":"Draft not saved"):"";
-        status.title=saved?"Saved to your account · "+time_format.format(new Date(details)):"";
+        status.title=saved?(draft_owner?"Saved to the Treasurer’s draft":"Draft saved")+" · "+time_format.format(new Date(details)):"";
         status.hidden=state==="empty"||saved&&sample;
         alert.hidden=!failed;
         $("sync-reason").textContent=sync_message;
@@ -2111,15 +2130,21 @@ function mount_studio(session_data,cloud) {
     function save_cloud(){
         if(!synced||!sync_ready||sample||!data||clearing||!root.isConnected)return;
         const assignments=donors.map(d=>[d.qb_name,d.rx_number]);
-        store.queue(draft_document(snapshot(),org,opts.currency,assignments));
+        const doc=draft_document(snapshot(),org,opts.currency,assignments);
+        if(draft_owner)doc.view=owner_view;
+        store.queue(doc);
         last_view=view_key();
     }
     function reconcile_numbers(next){
         const retired=[];
-        /* Never silently renumber the draft around newly issued
-           receipts. Release only archived test assignments. Keep
-           the transactions and reserve the original numbers. */
+        /* Release inactive assignments, keeping donations and reserving the old numbers. */
         for(const [name,number] of next.numbers){
+            if(voided_numbers.has(serial(number))){
+                /* Require a deliberate new number before another issuance. */
+                next.finalized.delete(name);
+                next.overrides.set(name,number);
+                continue;
+            }
             if(archived_tests.has(serial(number))){
                 next.finalized.delete(name);
                 next.overrides.delete(name);
@@ -2137,23 +2162,47 @@ function mount_studio(session_data,cloud) {
             if(!issued.has(serial(number)))throw Error("Check the issued register before reopening this draft.");
         return retired;
     }
-    async function read_cloud(){
+    async function read_cloud(owner=draft_owner,automatic=false){
         const previous=snapshot(), parked=saved_batch;
-        let opening=true, saved_at;
-        const candidate=create_draft_store(api,(state,details)=>{
-            if(opening&&state==="saved")saved_at=details;
-            else sync_notice(state,details);
-        });
+        const prior_owner=draft_owner, prior_state=sync_state, prior_title=$("sync-status").title;
+        let opening=true, saved_at, entries=treasurer_drafts, warning="";
+        function open_store(target){
+            const request=target?(path,body)=>api(path,{...body,owner:target}):api;
+            return create_draft_store(request,(state,details)=>{
+                if(!opening)sync_notice(state,details);
+                else if(state==="saved")saved_at=details;
+            });
+        }
         const retrying=store?.dirty();
         busy=true;
         try{
-            const saved=await candidate.read();
+            sync_notice("loading");
+            if(manages_drafts){
+                try{entries=(await api("draftList")).drafts;}
+                catch(err){
+                    if(owner)throw err;
+                    warning="Could not check Treasurer drafts. Use Refresh drafts to try again.";
+                }
+                if(owner&&!entries.some(d=>d.owner===owner)){
+                    owner="";
+                    warning="That draft is no longer available. Your own workspace is open.";
+                }
+            }
+            let candidate=open_store(owner), saved=await candidate.read();
+            if(automatic&&!saved&&!owner&&entries.length===1){
+                const target=entries[0].owner, other=open_store(target);
+                try{
+                    saved=await other.read();
+                    if(saved){owner=target;candidate=other;}
+                }catch{warning="Could not open the Treasurer’s draft. Use Refresh drafts to try again.";}
+            }
             if(!root.isConnected)return;
             let next, adjusted=false, repaired=false, retired=[];
             if(saved){
                 const decoded=decode_draft(saved,org,opts.currency);
                 next=align_receipt_year(decoded,opts);
                 adjusted=next!==decoded;
+                if(owner)Object.assign(next,{tab:0,page:1,filter:"all",search:"",sort_key:"",direction:1});
                 await refresh_numbers();
                 if(saved.numbering_version===undefined)
                     repaired=repair_test_sequence(next,opts.number_template,issued,archived_tests);
@@ -2161,31 +2210,54 @@ function mount_studio(session_data,cloud) {
                 if(!root.isConnected)return;
             }
             saved_batch=null;
+            draft_owner=owner;
             if(next)restore(next,true);
             else load();
+            owner_view=owner?saved.view:null;
+            treasurer_drafts=entries;
             store=candidate;
             opening=false;
             sync_ready=true;
             clearing=false;
             last_view=view_key();
+            draft_options();
             if(next){
                 sync_notice("saved",saved_at);
                 if(adjusted){
-                    save_cloud();
+                    if(!owner)save_cloud();
                     message("All donations restored. Check receipt year "+year()+" and the updated draft numbers.");
                 }else if(repaired){
-                    save_cloud();
+                    if(!owner)save_cloud();
                     message("Draft numbers corrected. The archived test number stays reserved.");
-                }else message(retired.length?"Test "+retired.join(", ")+" archived. Review the new draft number before issuing.":"Draft restored · "+source);
-            }
+                }else message(retired.length?"Inactive receipt "+retired.join(", ")+". Review the new draft number before issuing.":"Draft restored · "+source);
+            }else sync_notice("empty");
+            if(warning)message(warning);
         }catch(err){
             if(root.isConnected){
+                draft_owner=prior_owner;
                 saved_batch=parked;
                 restore(previous);
+                if(sync_ready&&!retrying){
+                    sync_notice(prior_state,prior_state==="saved"?new Date().toISOString():"");
+                    $("sync-status").title=prior_title;
+                    message(err.message||"Could not open the selected draft.");
+                    return;
+                }
                 sync_notice(retrying?"conflict":"failed",retrying?"Could not reopen the saved draft. Your edits are still in this tab.":
                     (err.message||"Could not open your draft. Retry before importing."));
             }
-        }finally{busy=false;}
+        }finally{busy=false;if(root.isConnected)draft_options();}
+    }
+    async function switch_draft(owner){
+        const select=$("draft-owner");
+        select.value=draft_owner;
+        if(busy||clearing||sample||!sync_ready)return;
+        busy=select.disabled=true;
+        try{
+            if(!draft_owner&&data&&last_view!==view_key())save_cloud();
+            await store.flush();
+            if(root.isConnected)await read_cloud(owner);
+        }finally{busy=false;if(root.isConnected)draft_options();}
     }
     function init_sync(){
         const status=document.createElement("span");
@@ -2198,7 +2270,16 @@ function mount_studio(session_data,cloud) {
         alert.hidden=true;
         alert.innerHTML=svg("CircleAlert")+'<span role="alert" id="sync-reason"></span><button type="button" class="link" id="sync-retry" data-action="sync-retry">Retry</button>';
         root.querySelector(".titlebar").after(alert);
-        root.querySelector("footer span").innerHTML=svg("LockKeyhole")+"Private drafts sync across devices. Final receipts are archived.";
+        if(manages_drafts){
+            const picker=document.createElement("div");
+            picker.id="draft-picker";
+            picker.hidden=true;
+            picker.innerHTML='<label for="draft-owner">Draft</label><select id="draft-owner"></select>'+
+                icon_button("refresh-drafts","Refresh drafts","RefreshCw")+'<span id="draft-hint"></span>';
+            root.querySelector(".titlebar").after(picker);
+            $("draft-owner").onchange=e=>switch_draft(e.target.value).catch(error);
+        }
+        root.querySelector("footer span").innerHTML=svg("LockKeyhole")+"Treasurer drafts are shared with organization admins and the site owner.";
         const protect=event=>{
             if(store?.dirty()||busy&&data&&!sample){
                 event.preventDefault();
@@ -2207,11 +2288,11 @@ function mount_studio(session_data,cloud) {
         };
         window.addEventListener("beforeunload",protect);
         root.addEventListener("studio-close",()=>window.removeEventListener("beforeunload",protect),{once:true});
-        read_cloud().then(()=>{if(root.isConnected&&admin&&!opts.registration)settings();});
+        read_cloud("",true).then(()=>{if(root.isConnected&&admin&&!opts.registration)settings();});
     }
     async function retry_cloud(){
         if(!sync_ready||sync_state==="conflict"){
-            if(store?.dirty()&&!confirm("Load the saved version from your account? Unsaved changes in this tab will be discarded."))return;
+            if(store?.dirty()&&!confirm("Load the saved draft? Unsaved changes in this tab will be discarded."))return;
             await read_cloud();
             return;
         }
@@ -2226,7 +2307,7 @@ function mount_studio(session_data,cloud) {
         if(!sync_ready)return true;
         busy=true;
         try{
-            if(!sample&&data&&last_view!==view_key()&&!clearing)save_cloud();
+            if(!draft_owner&&!sample&&data&&last_view!==view_key()&&!clearing)save_cloud();
             await store.flush();
             return true;
         }catch{
@@ -2234,7 +2315,7 @@ function mount_studio(session_data,cloud) {
         }finally{busy=false;}
     }
     async function clear_workspace(){
-        if(!data||sample||!dialog.open||!dialog.querySelector('[data-action="clear-session"]'))return;
+        if(draft_owner||!data||sample||!dialog.open||!dialog.querySelector('[data-action="clear-session"]'))return;
         if(synced){
             busy=clearing=true;
             try{await store.clear();}
@@ -2249,7 +2330,7 @@ function mount_studio(session_data,cloud) {
         const {fiscal_start:fs,fiscal_end:fe}=receipt_period(active,opts.receipt_year_start);
         try {
             const opening_sample=!!parsed&&(is_sample||has_sample_rows(parsed));
-            if(synced&&opening_sample&&!sample&&data&&last_view!==view_key())save_cloud();
+            if(synced&&!draft_owner&&opening_sample&&!sample&&data&&last_view!==view_key())save_cloud();
             sample=opening_sample;
             saved_batch=sample?(previous.sample?parked:previous.data?previous:null):null;
             data=parsed; source=name; working_rows=parsed?.rows??[];
@@ -2316,8 +2397,11 @@ function mount_studio(session_data,cloud) {
     function render() {
         const empty=!data;
         root.querySelector(".hero").classList.toggle("start-hero",empty);
-        $("ledger").hidden=$("period").hidden=$("export").hidden=$("reset").hidden=empty;
-        root.querySelector(".utilities .vline").hidden=empty;
+        $("ledger").hidden=$("period").hidden=$("export").hidden=empty;
+        $("reset").hidden=empty||!!draft_owner;
+        import_button.hidden=!!draft_owner;
+        root.querySelector(".utilities .vline").hidden=empty||!!draft_owner;
+        if($("draft-picker"))$("draft-picker").hidden=sample||!sync_ready;
         import_button.classList.toggle("primary",empty);
         import_button.classList.toggle("outline",!empty);
         sample_switch.setAttribute("aria-checked",String(sample));
@@ -2331,7 +2415,7 @@ function mount_studio(session_data,cloud) {
         $("nav").insertAdjacentHTML("beforeend",`<button data-action="delivery" aria-label="Issued receipts and email delivery">${svg("Archive")}Issued<span class="nav-extra"> &amp; delivery</span></button>`);
         $("source").innerHTML = sample?`<span class="tag sample">${svg("FlaskConical")}Sample data · Drafts only</span>`:
             `<button class="tag file" data-action="report" title="View import report · ${h(source)}">${svg("FileSpreadsheet")}<span>${h(source)}</span></button>
-            <button type="button" class="icon-btn remove-draft" data-action="reset" aria-haspopup="dialog" aria-label="Remove imported CSV and clear draft" title="Remove imported CSV and clear draft">${svg("Trash2")}</button>`;
+            ${draft_owner?"":`<button type="button" class="icon-btn remove-draft" data-action="reset" aria-haspopup="dialog" aria-label="Remove imported CSV and clear draft" title="Remove imported CSV and clear draft">${svg("Trash2")}</button>`}`;
         $("title").textContent = labels[tab];
         render_years();
         $("receipt-dates").textContent=date_range(fiscal_start,fiscal_end);
@@ -2389,7 +2473,7 @@ function mount_studio(session_data,cloud) {
             const description=key=>`<td class="wrap-text">${h(item[key]||"—")}${item.used===key?receipt_indicator(svg):""}</td>`;
             return `<tr data-donor="${d.id}"><td>${item.date}</td><td class="code">${h(item.tx_number||"—")}</td><td class="wrap-text"><b>${h(d.qb_name)}</b></td>${description("memo")}${description("alt_purpose")}<td class="num amount">${money(item.amount)}</td>${action}</tr>`;
         }
-        const state = d.finalized?"Issued":d.flags.length? (tab===2?d.flags[0]+(d.flags.length>1?" +"+(d.flags.length-1):""):"Needs review"):repeat_warning(d)?"Repeated lines":"Ready";
+        const state = d.flags.includes("Voided")?"Voided":d.finalized?"Issued":d.flags.length? (tab===2?d.flags[0]+(d.flags.length>1?" +"+(d.flags.length-1):""):"Needs review"):repeat_warning(d)?"Repeated lines":"Ready";
         return `<tr data-donor="${d.id}" class="${checked?"selected":""}"><td class="check"><input type="checkbox" data-check="${d.id}" aria-label="Select ${h(d.qb_name)}" ${checked?"checked":""}></td>
         <td>${person(d)}</td><td class="code">${h(d.rx_number)}</td><td class="lines">${d.dx.length}</td>
         <td class="num amount">${money(d.total)}</td><td class="status">${tag(!for_review(d),state)}</td>${activity_cells(d.activity)}${action}</tr>`;
@@ -2452,13 +2536,14 @@ function mount_studio(session_data,cloud) {
         return `<input id="csv" type="file" accept=".csv,text/csv" hidden><button class="drop" id="drop" data-action="browse">${svg("CloudUpload")}<strong>${label}</strong><span class="subtle">Drop a CSV here or click to browse</span></button><div id="file-result" hidden></div>`;
     }
     function import_dialog(book=false) {
+        if(draft_owner&&!book)throw Error("Choose My draft before importing a new report.");
         draft = { book };
         const lead = book?"Use the exact QuickBooks name for each donor. Fill in a copy of the template and import it here. Blank addresses leave existing entries unchanged.":
-            synced?"Preview the CSV here. Importing saves the donor details and transactions to your private draft for this organization. Sign in on any device to continue. No receipts are issued or emailed.":
+            synced?"Importing saves donor details and transactions to your draft for this organization. "+(treasurer?"Your organization’s admins and the site owner can open and edit this draft. ":"")+"No receipts are issued or emailed.":
             "Choose a QuickBooks report or a CSV with matching columns. Importing won’t issue receipts or send email. Drafts stay in this tab until you reload, sign out or switch organizations.";
         modal(book?"Import donor addresses":"Import donations",
             `<p>${lead}</p>${file_area(book?"Choose address list":"Choose donation CSV")}
-            <div class="spread links">${button(book?"book-csv":"sample-csv",book?"Download address template":"Download sample CSV","Download","link")}<span class="subtle">${svg("LockKeyhole")} ${synced?"Private draft":"Local processing"}</span></div>
+            <div class="spread links">${button(book?"book-csv":"sample-csv",book?"Download address template":"Download sample CSV","Download","link")}<span class="subtle">${svg("LockKeyhole")} ${synced?"Saved draft":"Local processing"}</span></div>
             ${book?"":`<details class="csv-guide"><summary>Expected columns</summary>
                 <div class="csv-columns">
                     <div><strong>Required</strong>
@@ -2574,6 +2659,7 @@ function mount_studio(session_data,cloud) {
     async function apply_import() {
         const token=modal_id, incoming=draft;
         if(!incoming.book){
+            if(draft_owner)throw Error("Choose My draft before importing a new report.");
             if(!incoming.parsed)return;
             const demo=has_sample_rows(incoming.parsed);
             const replacing=!demo&&real_batch();
@@ -2610,6 +2696,7 @@ function mount_studio(session_data,cloud) {
     }
     async function choose_year(value) {
         const select=$("receipt-year");
+        if(busy){select.value=year();return;}
         select.value=year();
         if(busy||!data||value===year())return;
         if(!sample&&value.startsWith("issued-")){
@@ -2974,15 +3061,17 @@ function mount_studio(session_data,cloud) {
     }
 
     let ledger=[], smtp={}, picked=new Set(), delivery_batch="", delivery_year="all", stop_requested=false;
-    const labels_mail={cancelled:"Cancelled",ready:"Ready",missing:"Missing email",invalid:"Invalid email",sending:"Sending",failed:"Failed",unknown:"Check server",accepted:"Accepted"};
-    const mail_state=r=>r.replaced_by_id?"cancelled":r.status;
-    const replaceable=r=>!staff&&!r.replaced_by_id&&!["sending","unknown"].includes(r.status);
-    const can_send=r=>!staff&&!r.replaced_by_id&&(r.status==="ready"||r.status==="failed");
-    const can_resend=r=>cloud&&smtp.enabled&&!r.replaced_by_id&&r.status==="accepted"&&Number.isSafeInteger(r.resend_attempt)&&r.resend_attempt>0;
+    const labels_mail={cancelled:"Cancelled",ready:"Ready",missing:"Missing email",invalid:"Invalid email",sending:"Sending",failed:"Failed",unknown:"Check server",accepted:"Accepted",...(cloud?{voided:"Voided"}:{})};
+    const mail_state=r=>r.voided_at?"voided":r.replaced_by_id?"cancelled":r.status;
+    const active_receipt=r=>!r.replaced_by_id&&!r.voided_at;
+    const replaceable=r=>!staff&&active_receipt(r)&&!["sending","unknown"].includes(r.status);
+    const can_void=r=>cloud&&admin&&replaceable(r);
+    const can_send=r=>!staff&&active_receipt(r)&&(r.status==="ready"||r.status==="failed");
+    const can_resend=r=>cloud&&smtp.enabled&&active_receipt(r)&&r.status==="accepted"&&Number.isSafeInteger(r.resend_attempt)&&r.resend_attempt>0;
     const chosen=()=>ledger.filter(r=>picked.has(r.id)&&can_send(r));
     async function receipt_file(row){
         const content=await api("pdf/"+row.id,undefined,true);
-        download(content,(row.replaced_by_id?"CANCELLED_":"")+row.filename);
+        download(content,(active_receipt(row)?"":"CANCELLED_")+row.filename);
         note_archive(row,"last_pdf_at");
         show_activity();
         if($("mail-table"))delivery_rows();
@@ -2998,8 +3087,58 @@ function mount_studio(session_data,cloud) {
         ledger=log.rows.map(r=>({...r,currency:ns_donations.normalize_currency(r.currency)})); smtp=log.smtp; picked.clear();
         records=new Map(ledger.map(row=>[row.id,row]));
         remember(ledger.map(r=>r.rx_number));
+        refresh_ledger_activity();
+    }
+    function refresh_ledger_activity(){
         index_activity(ledger);
-        show_activity();
+        if(staff||sample||!data)return;
+        let changed=false;
+        for(const d of donors){
+            if(!voided_numbers.has(serial(d.rx_number))||d.flags.includes("Voided"))continue;
+            finalized.delete(d.qb_name);
+            overrides.set(d.qb_name,d.rx_number);
+            selected.delete(d.id);
+            changed=true;
+        }
+        if(changed){rebuild();render();}
+        else show_activity();
+    }
+    function review_void(row){
+        if(!can_void(row))throw Error("This receipt cannot be voided. Refresh the register.");
+        draft={void_row:row};
+        modal("Void receipt "+row.rx_number+"?",`<div class="panel stack">
+            <div class="spread"><strong>${h(row.qb_name)}</strong><b>${amount_label(row.total,row.currency)}</b></div>
+            <p>${h(opts.company)} · Issued ${h(row.issue_date)}</p></div>
+            <p>This removes the receipt from active totals and stops email delivery. Its number stays reserved. Its history and a cancelled PDF remain under Voided. Imported donations stay in the draft.</p>
+            ${row.last_email_at||row.status==="accepted"?callout("This receipt was emailed. Voiding it cannot recall the donor’s copy. No notification will be sent.","warning"):""}
+            <label class="field">Reason for voiding<textarea id="void-reason" maxlength="500" rows="3" required></textarea></label>
+            ${checkbox("void-confirm","I understand that voiding receipt "+row.rx_number+" cannot be undone.")}`,
+            button("back-delivery","Cancel")+button("confirm-void","Void receipt","","btn danger"));
+        const confirm_button=dialog.querySelector('[data-action="confirm-void"]');
+        const update=()=>confirm_button.disabled=!val("void-reason")||!$("void-confirm").checked;
+        $("void-reason").oninput=$("void-confirm").onchange=update;
+        update();
+    }
+    async function void_receipt(){
+        const row=draft?.void_row, reason=val("void-reason");
+        if(!row||!can_void(row)||!reason||!$("void-confirm").checked)throw Error("Enter a reason and confirm the void.");
+        busy=true;
+        const controls=dialog.querySelectorAll("button,input,textarea");
+        controls.forEach(el=>el.disabled=true);
+        try{
+            const result=await api("void/"+row.id,{confirm:true,rx_number:row.rx_number,reason});
+            if(result.id!==row.id||result.rx_number!==row.rx_number||!result.voided_at)throw Error("Refresh the register to check the receipt.");
+            row.voided_at=result.voided_at;
+            picked.clear();
+            draft=null;
+            delivery_batch="";
+            refresh_ledger_activity();
+            await delivery(false);
+            $("mail-count").textContent="Receipt "+row.rx_number+" voided. Filter by Voided to view its history. · "+$("mail-count").textContent;
+        }finally{
+            busy=false;
+            controls.forEach(el=>el.disabled=false);
+        }
     }
     async function open_issued(number){
         const token=modal_id;
@@ -3011,8 +3150,13 @@ function mount_studio(session_data,cloud) {
     }
     async function view_record(row,replace=false) {
         const token=modal_id;
-        const {donor}=await api("record/"+row.id);
+        const {donor,voided_at,voided_by,void_reason}=await api("record/"+row.id);
         if(token!==modal_id)return;
+        if(voided_at&&!row.voided_at){
+            row.voided_at=voided_at;
+            picked.delete(row.id);
+            refresh_ledger_activity();
+        }
         if(replace){
             if(!replaceable(row))throw Error("This receipt cannot be replaced. Refresh the register.");
             await refresh_numbers();
@@ -3022,23 +3166,26 @@ function mount_studio(session_data,cloud) {
             edit_donor({...source,dx:replacement_lines(source,current),rx_number:next_available(row.tax_year)},row);
             return;
         }
-        const description=row.replaced_by_id?`<div class="replace-head"><strong>Cancelled</strong><span>Replaced by ${receipt_link(row.replaced_by_id)}</span></div>`:"";
+        const description=row.voided_at?`<div class="panel stack"><strong>Voided · ${h(time_format.format(new Date(row.voided_at)))}</strong>
+            ${admin&&voided_by?`<p>By ${h(voided_by)}</p><p class="record-address">${h(void_reason)}</p>`:""}</div>`:
+            row.replaced_by_id?`<div class="replace-head"><strong>Cancelled</strong><span>Replaced by ${receipt_link(row.replaced_by_id)}</span></div>`:"";
         const prior=row.replaces_id?`<p>Replaces ${receipt_link(row.replaces_id)}</p>`:"";
         const lines=donor?`<div class="scroll"><table><thead><tr><th>Date</th><th>Transaction</th><th>Purpose</th><th class="num">Amount</th></tr></thead>
             <tbody>${donor.dx.map(dx=>`<tr><td>${h(dx.date)}</td><td>${h(dx.tx_number)}</td><td class="wrap-text">${h(dx.purpose||"Donation")}</td><td class="num">${money(dx.amount,row.currency)}</td></tr>`).join("")}</tbody></table></div>`:
-            callout(staff?"Download the archived PDF to view this older receipt.":"This older PDF has no saved transaction details. Check the archived PDF and enter the details when reissuing.","warning");
+            callout(staff||!active_receipt(row)?"Download the archived PDF to view this older receipt.":"This older PDF has no saved transaction details. Check the archived PDF and enter the details when reissuing.","warning");
         modal("Receipt "+row.rx_number,`${description}<div class="panel stack">
             <div class="spread"><strong>${h(row.qb_name)}</strong><b>${amount_label(row.total,row.currency)}</b></div>
             <div><p>${h(row.email||"No email")}</p><p class="record-address">${h(donor?.address)}</p></div>
             <div><p>${h(record_period(row))} · Issued ${h(row.issue_date)} by ${h(row.issued_by)}</p>${prior}</div>
             </div>${lines}
-            ${!staff&&!row.replaced_by_id&&!replaceable(row)?callout("Resolve pending or uncertain email delivery before reissuing.","warning"):""}`,
+            ${!staff&&active_receipt(row)&&!replaceable(row)?callout("Resolve pending or uncertain email delivery before changing this receipt.","warning"):""}`,
             button("back-delivery","Back to register")+`<div class="row record-buttons" data-record="${row.id}">${button("get-pdf","Download PDF","Download")}
+            ${can_void(row)?button("void","Void","","link void-link"):""}
             ${replaceable(row)?button("reissue","Reissue","RotateCcw"):""}
             ${button("view-email",smtp.enabled&&can_send(row)?"Email receipt":"Email history","Mail","btn primary")}</div>`,"detail");
     }
     function receipt_payload(d){
-        /* The working memo stays in the private draft when an alternate is printed. */
+        /* The working memo stays in the draft when an alternate is printed. */
         return {qb_name:d.qb_name,email:d.email,rx_number:d.rx_number,address:d.address,total:d.total,
             dx:d.dx.map(({date,tx_number,amount,purpose})=>({date,tx_number,amount,purpose}))};
     }
@@ -3167,6 +3314,7 @@ function mount_studio(session_data,cloud) {
             const current=!sample && finalized.get(donor.qb_name)===original.rx_number &&
                 donor.dx.every(line=>line.date>=fiscal_start&&line.date<=fiscal_end);
             const revised=current?ns_donations.update_lines(working_rows,donor,fiscal_start,fiscal_end):null;
+            if(current&&synced){save_cloud();await store.flush();}
             const payload={version:opts.version,currency:original.currency,confirm:true,replaces_id:original.id,fiscal_start:start,fiscal_end:end,issue_date:date,
                 items:[receipt_payload(donor)]};
             const content=await issue_receipts(payload,mode,()=>{});
@@ -3204,7 +3352,7 @@ function mount_studio(session_data,cloud) {
     function delivery_rows() {
         const q=val("mail-search").toLowerCase(), status=$("mail-filter").value;
         delivery_batch=$("mail-batch").value;
-        const subset=ledger.filter(r=>in_delivery_year(r)&&(!delivery_batch||r.batch===delivery_batch) && (!status||status===mail_state(r)||(status==="active"&&!r.replaced_by_id)) &&
+        const subset=ledger.filter(r=>in_delivery_year(r)&&(!delivery_batch||r.batch===delivery_batch) && (!status?!r.voided_at:status===mail_state(r)||(status==="active"&&active_receipt(r))) &&
             [r.qb_name,r.rx_number,r.email,r.replaced_by_number,r.replaces_number].some(s=>s?.toLowerCase().includes(q)));
         const enabled=subset.filter(can_send);
         const all=enabled.length>0 && enabled.every(r=>picked.has(r.id));
@@ -3216,13 +3364,13 @@ function mount_studio(session_data,cloud) {
              <td>${receipt_link(r.id)}<br><span class="subtle">${amount_label(r.total,r.currency)} · ${h(r.issue_date)}</span>
                 ${r.replaced_by_id?`<br><span class="subtle">Replaced by ${receipt_link(r.replaced_by_id)}</span>`:r.replaces_id?`<br><span class="subtle">Replaces ${receipt_link(r.replaces_id)}</span>`:""}</td>
             <td class="mail-status"><span title="${h(r.message)}">${tag(["accepted","ready"].includes(mail_state(r)),labels_mail[mail_state(r)])}</span></td>${activity_cells(r)}
-            <td><div class="record-actions">${icon_button("view-email","Review email and history","Mail")}${icon_button("get-pdf",r.replaced_by_id?"Download cancelled PDF":"Download issued PDF","Download")}${staff&&smtp.enabled&&mail_state(r)==="accepted"?button("view-email","Resend","","link"):replaceable(r)?button("reissue","Reissue","","link"):""}</div></td></tr>`).join("")}</tbody></table>`:
+            <td><div class="record-actions">${icon_button("view-email","Review email and history","Mail")}${icon_button("get-pdf",active_receipt(r)?"Download issued PDF":"Download cancelled PDF","Download")}${staff&&smtp.enabled&&mail_state(r)==="accepted"?button("view-email","Resend","","link"):replaceable(r)?button("reissue","Reissue","","link"):""}${can_void(r)?button("void","Void","","link void-link"):""}</div></td></tr>`).join("")}</tbody></table>`:
             '<div class="empty">No matching receipts.</div>';
         if($("mail-all"))$("mail-all").onchange=e=>{
             for(const row of enabled) {if(e.target.checked)picked.add(row.id);else picked.delete(row.id);}
             delivery_rows();
         };
-        const active=subset.filter(r=>!r.replaced_by_id);
+        const active=subset.filter(active_receipt);
         const totals=new Map();
         for(const row of active)totals.set(row.currency,(totals.get(row.currency)||0)+row.total);
         const summary=[...totals].map(([code,total])=>amount_label(total,code)).join(" · ");
@@ -3281,7 +3429,7 @@ function mount_studio(session_data,cloud) {
             <select id="mail-year" aria-label="Issued receipt year"><option value="all">All years</option>
             ${years.map(y=>`<option value="${y}">Year ${y}</option>`).join("")}</select>
             <select id="mail-batch" aria-label="Choose batch"></select>
-            <select id="mail-filter" aria-label="Delivery status"><option value="">All statuses</option><option value="active">All active receipts</option>${Object.entries(labels_mail).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
+            <select id="mail-filter" aria-label="Delivery status"><option value="">${ledger.some(r=>r.voided_at)?"All except voided":"All statuses"}</option><option value="active">All active receipts</option>${Object.entries(labels_mail).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
             <div class="scroll" id="mail-table"></div><span id="mail-count" class="note"></span>`;
         if(staff){
             $("notice").innerHTML=ledger.length?callout(smtp.enabled?
@@ -3307,7 +3455,7 @@ function mount_studio(session_data,cloud) {
     }
     function email_log(){
         download(csv([["Name","Email","Status","Receipt number","Issue date","Issued by","Last attempt (UTC)","Response","Receipt state","Replaces","Replaced by","Total","Currency","Last PDF export (UTC)","Last accepted email (UTC)"],
-            ...ledger.map(r=>[r.qb_name,r.email,r.status,r.rx_number,r.issue_date,r.issued_by,r.updated,r.message,r.replaced_by_id?"Cancelled":"Active",r.replaces_number,r.replaced_by_number,(r.total/100).toFixed(2),r.currency,r.last_pdf_at,r.last_email_at])]),org+"_log_emails.csv");
+            ...ledger.map(r=>[r.qb_name,r.email,r.status,r.rx_number,r.issue_date,r.issued_by,r.updated,r.message,r.voided_at?"Voided":r.replaced_by_id?"Cancelled":"Active",r.replaces_number,r.replaced_by_number,(r.total/100).toFixed(2),r.currency,r.last_pdf_at,r.last_email_at])]),org+"_log_emails.csv");
     }
     async function view_email(row) {
         const token=modal_id;
@@ -3419,14 +3567,14 @@ function mount_studio(session_data,cloud) {
         ${area("address","Donor mailing address (optional)",d.address)}
         ${replacing?field("replacement-date","Replacement issue date",date,"date"):""}
         <div id="transactions"></div>
-        <span class="subtle">${replacing?"The original remains active until you confirm and issue the replacement.":synced&&!sample?"Save changes to update your private draft on all devices. The QuickBooks file stays unchanged.":"Edits apply to this session. The QuickBooks file stays unchanged."}</span>`,
+        <span class="subtle">${replacing?"The original remains active until you confirm and issue the replacement.":synced&&!sample?(draft_owner?"Saving updates the Treasurer’s draft.":"Save changes to update your draft on all devices.")+" The QuickBooks file stays unchanged.":"Edits apply to this session. The QuickBooks file stays unchanged."}</span>`,
         button("preview","Preview PDF","Eye")+(replacing?button("review-replacement","Review replacement","ChevronRight","btn primary"):
         button("single",sample?"Export":"Issue or export",sample?"Download":"ReceiptText")+button("save-detail","Save changes","Check","btn primary")),"detail donor-editor");
         let current;
         function status(value){
             current=value;
             const problem=current.problem ||
-                (issued.has(serial(val("rx"))) && (replacing||!sample)?"Number already issued":"");
+                (!sample&&voided_numbers.has(serial(val("rx")))?"Voided · Choose Next available":issued.has(serial(val("rx"))) && (replacing||!sample)?"Number already issued":"");
             $("edit-state").innerHTML=tag(!problem&&!current.warning,problem||current.warning||"Ready");
             $("edit-total").textContent=amount_label(current.total,currency);
             $("edit-count").textContent=count(current.count,"donation line");
@@ -3605,8 +3753,8 @@ function mount_studio(session_data,cloud) {
     function help() {
         modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts to avoid issuing a second receipt for the same donation.</p></div>
         <div><h3>Clear an import</h3><p>Select the trash can beside the CSV filename or choose Clear draft below the table. Confirm to clear your draft for every receipt year in this organization. Your original CSV and issued receipts stay intact.</p></div>
-        <div><h3>Try sample data</h3><p>Select the flask beside Help to practice with fictional donations. Select it again to return to your own draft. Opening Issued or Receipt settings also leaves the sample. Sample edits stay in this tab.</p></div>
-        ${synced?"<div><h3>Continue on another device</h3><p>Each account has one private draft per organization. Choose Save changes after editing a donor. Wait for Draft saved, then sign in with the same email and open this organization. Clearing or replacing a draft applies across devices. Sample data is never saved.</p></div>":""}
+        <div><h3>Try sample data</h3><p>Select the flask beside Help to practice with fictional donations. Select it again to return to the previous draft. Opening Issued or Receipt settings also leaves the sample. Sample edits stay in this tab.</p></div>
+        ${synced?"<div><h3>Work with saved drafts</h3><p>Each account has one draft per organization. Admins and the site owner can also open and edit a Treasurer’s draft using the Draft menu. Choose My draft to import a new report. Only the importer can clear or replace their CSV. Wait for Draft saved before switching devices. Sample data stays in this tab.</p></div>":""}
         <div><h3>Check the period and totals</h3><p>The year menu above the table lists the years in your import. Select one to update the date range and totals. Earlier years found only in the register appear under Issued receipts. Opening one keeps your draft in place. An Admin sets the annual start and numbering in Receipt settings. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
         <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update your draft’s totals. Use Review to import addresses in bulk. You can issue with matching lines or a blank donor address. Ready refers to app checks only.</p>
         <p>Use the pencil beside a transaction to edit its memo or enter an alternate description for the receipt. Clear the alternate description to print the memo again. The Transactions search checks both fields.</p>
@@ -3614,13 +3762,14 @@ function mount_studio(session_data,cloud) {
         <div><h3>Last PDF and last email</h3><p>Last PDF shows the most recent export or download. Previewing alone leaves the date unchanged. Last email shows when the outgoing server last accepted the receipt. Dates use your local time.</p>
         <p>Prior means another active receipt matched the donor name, receipt year and currency. Check that receipt in Issued before issuing again.</p></div>
         <div><h3>Correct a receipt</h3><p>Open Issued and select a number to review its saved transactions. Choose Reissue to prepare a replacement with a fresh number. Confirming it cancels the original and keeps both records. Email is a separate step.</p></div>
+        ${cloud&&admin?"<div><h3>Void a receipt</h3><p>In Issued, select Void, enter a reason and confirm. This permanently removes the receipt from active totals. The Voided filter shows its history and cancelled PDF. To issue again from the draft, edit the donor and choose Next available.</p></div>":""}
         <div><h3>Issue or export receipts</h3><p>Use the receipt icon beside the pencil for one donor. The toolbar button uses the selected donors, or all matching donors across pages if none are selected. In Transactions, each receipt includes all lines for that donor in the period. Drafts are for review only.</p>
         <p>For final receipts, review the sender and recipients. Issue &amp; email sends the saved PDFs directly. Issue &amp; download saves a copy on your device. Issue only keeps the PDFs in the register for later. You can email a saved receipt from Issued &amp; delivery without issuing it again.</p></div>
         ${callout("Only issue final receipts for cash donations where the donor received no benefit in return. PDFs contain a signature image and have no document encryption or digital signature.")}`,
         button("sample-csv","Sample CSV","Download")+button("close","Done","","btn primary"));
     }
     function reset() {
-        if(!data||sample)return;
+        if(draft_owner||!data||sample)return;
         const years=receipt_years(working_rows,opts.receipt_year_start);
         const scope=years.length===1?"Receipt year "+years[0]:count(years.length,"receipt year");
         modal("Clear this draft?",`<div class="panel draft-summary"><strong>${h(source)}</strong>
@@ -3662,6 +3811,7 @@ function mount_studio(session_data,cloud) {
             }
             switch(action) {
                 case "sync-retry": await retry_cloud();break;
+                case "refresh-drafts": if(manages_drafts)await switch_draft(draft_owner);break;
                 case "logout": {
                     if(!staff&&!await leave_workspace())return;
                     if(cloud)return cloud.logout();
@@ -3679,6 +3829,8 @@ function mount_studio(session_data,cloud) {
                 }
                 case "back-delivery": await delivery(false);break;
                 case "record": await view_record(receipt_row(b));break;
+                case "void": review_void(receipt_row(b));break;
+                case "confirm-void": await void_receipt();break;
                 case "reissue": await view_record(receipt_row(b),true);break;
                 case "review-replacement": review_replacement();break;
                 case "edit-replacement": edit_donor(draft.donor,draft.original,draft.date);break;
@@ -3712,7 +3864,10 @@ function mount_studio(session_data,cloud) {
                 case "report": report();break;
                 case "issues": download(csv([["Line","Message"],...data.issues.map(i=>[i.line,i.message])]),"import_issues.csv");break;
                 case "settings": leave_sample();settings();break;
-                case "save-settings": await save_settings();break;
+                case "save-settings":
+                    busy=true;
+                    try{await save_settings();}finally{busy=false;}
+                    break;
                 case "export-settings": if(sample){leave_sample();settings();}else settings(draft.items);break;
                 case "detail": await detail(Number(tr.dataset.donor));break;
                 case "next-number": await suggest_number();break;
