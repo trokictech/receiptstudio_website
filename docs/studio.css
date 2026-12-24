@@ -498,24 +498,39 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
 .tx-editor .link .i{width:16px;height:16px}
 .tx-sheet{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:clamp(230px,38dvh,415px)}
 .tx-columns,.tx-row{display:grid;grid-template-columns:143px minmax(0,.85fr) minmax(0,1.3fr) 113px 76px;gap:8px;align-items:center;padding:9px 10px}
-.tx-columns{position:sticky;top:0;z-index:1;background:var(--soft);color:#596176;font-size:.8rem;font-weight:550;border-bottom:1px solid var(--line)}
+.tx-columns{position:sticky;top:0;z-index:1;background:var(--soft);color:var(--muted);font-size:.8rem;font-weight:550;border-bottom:1px solid var(--line)}
 .tx-columns span{padding-inline:4px}
 .tx-row{scroll-margin-top:42px;padding-block:5px}
-.tx-row+.tx-row{border-top:1px solid #e9ebf1}
-.tx-row.tx-editing{align-items:start;background:#f7f6ff;padding-block:10px}
+.tx-row+.tx-row{border-top:1px solid var(--line)}
+.tx-sheet:has(.tx-editing) .tx-columns{display:none}
+.tx-row.tx-editing{
+ grid-template-columns:repeat(6,minmax(0,1fr));
+ grid-template-areas:"date date reference reference amount amount" "memo memo memo alternate alternate alternate" "help help help help actions actions";
+ background:var(--soft);padding-block:10px;gap:10px
+}
+.tx-editing .tx-date{grid-area:date}
+.tx-editing .tx-number{grid-area:reference}
+.tx-editing .tx-amount{grid-area:amount}
+.tx-memo{grid-area:memo}
+.tx-alternate{grid-area:alternate}
+#tx-alt-help{grid-area:help;align-self:center;font-size:.79rem;line-height:1.4;color:var(--muted)}
+.tx-editing .tx-actions{grid-area:actions;align-self:center;justify-content:flex-end;gap:8px}
+.tx-editing .tx-actions .icon-btn{width:auto;padding-inline:10px;font-size:.84rem;font-weight:600;gap:5px}
 .tx-row.tx-invalid{background:#fff9f9}
-.tx-row>:not(.tx-actions,.tx-error){min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
-.tx-row label span,.tx-label{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;white-space:nowrap}
+.tx-row>:where(.tx-date,.tx-number,.tx-purpose,.tx-amount,label){min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.tx-row label span,.tx-label{font-size:.8rem;font-weight:550;color:var(--muted);line-height:16px}
+.tx-label{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;white-space:nowrap}
+.tx-alt{padding-inline:4px;color:var(--muted);font-size:.76rem;line-height:1.35}
+.tx-row>.tx-purpose{row-gap:0}
 .tx-value{padding:4px;font-size:.85rem;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:pre-wrap}
 .tx-actions{display:flex;gap:4px}
 .tx-actions button{scroll-margin-block:48px 10px}
-.tx-actions button span{display:none}
 .tx-actions .icon-btn .i{width:17px;height:17px}
 .tx-actions .tx-done{background:var(--violet);color:white}
 .tx-actions .tx-done:hover:not(:disabled){background:#5030bc;color:white}
 .tx-error{grid-column:1/-1;font-size:.82rem;line-height:1.5;color:#a11c34}
-.tx-editor .tx-row input,.tx-editor .tx-row textarea{width:100%;min-width:0;min-height:36px;padding:7px 8px;font-size:.84rem;line-height:20px;border-radius:7px;font-variant-numeric:tabular-nums;scroll-margin-block:48px 10px}
-.tx-row textarea{resize:vertical;field-sizing:content;max-height:9em}
+.tx-editor .tx-row input,.tx-editor .tx-row textarea{width:100%;min-width:0;min-height:36px;padding:7px 8px;font-size:.84rem;line-height:20px;border-radius:7px;font-variant-numeric:tabular-nums;scroll-margin-block:48px 10px;background:Canvas;color:var(--ink)}
+.tx-editor .tx-row textarea{resize:vertical;min-height:56px;max-height:9em;field-sizing:content}
 .tx-amount input,.tx-amount .tx-value{text-align:right;font-weight:600}
 .tx-editor .tx-row [aria-invalid=true]:not(:focus){border-color:#db8c98;background:#fff9f9}
 .tx-editor .tx-delete{color:#b32d42}
@@ -533,24 +548,27 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
  .tx-editor .tx-sheet{max-height:none;overflow:visible}
  .tx-columns{display:none}
  .tx-row{grid-template-columns:minmax(142px,1.2fr) minmax(0,1fr);grid-template-areas:"date reference" "purpose amount" "actions actions";align-items:start;gap:10px;padding:13px 10px}
- .tx-row+.tx-row{border-color:var(--line)}
- .tx-row label span,.tx-label{position:static;clip-path:none;width:auto;height:auto;overflow:visible;font-size:.78rem;font-weight:550;color:#596176;line-height:16px}
- .tx-value{padding:0}
+ .tx-row.tx-editing{grid-template-areas:"date date reference reference amount amount" "memo memo memo alternate alternate alternate" "help help help help help help" "actions actions actions actions actions actions"}
+ .tx-label{position:static;clip-path:none;width:auto;height:auto;overflow:visible}
+ .tx-value,.tx-alt{padding:0}
+ .tx-row>.tx-purpose{row-gap:6px}
  .tx-amount input,.tx-amount .tx-value{text-align:left}
  .tx-editor .tx-row input,.tx-editor .tx-row textarea{min-height:40px;font-size:.9rem;padding-block:9px}
+ .tx-editor .tx-row textarea{min-height:60px}
  .tx-date{grid-area:date}
  .tx-number{grid-area:reference}
  .tx-purpose{grid-area:purpose}
  .tx-amount{grid-area:amount}
  .tx-actions{grid-area:actions;justify-content:flex-end;gap:8px}
  .tx-actions .icon-btn{width:40px;height:40px}
- .tx-editing .tx-actions .icon-btn{width:auto;padding-inline:12px;font-size:.84rem;font-weight:600}
- .tx-actions button span{display:block}
+ .tx-editing .tx-actions .icon-btn{padding-inline:12px}
  .tx-editor .link{min-height:38px}
+}
+@container (max-width:510px){
+ .tx-row.tx-editing{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"date date" "reference amount" "memo memo" "alternate alternate" "help help" "actions actions"}
 }
 @container (max-width:318px){
  .tx-row{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"date reference" "purpose purpose" "amount actions"}
- .tx-row.tx-editing{grid-template-areas:"date date" "reference amount" "purpose purpose" "actions actions"}
  .tx-tools{gap:5px}
  .tx-editor .link{font-size:.8rem}
 }
