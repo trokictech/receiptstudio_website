@@ -380,6 +380,7 @@ async function open_team(org,user,call) {
     const get=selector=>dialog.querySelector(selector);
     const form=get("form"), email=form.elements.email, role=form.elements.role;
     const directory=get("#team-directory"), list=get("ul"), review=get("#team-review");
+    const admin=get("#team-admin"), admin_content=get("#team-admin-content"), members=get("#team-members");
     const error=get("#team-error"), status=get("#team-status");
     const refresh=get(".team-refresh"), close=get(".team-close"), back=get(".team-back"), confirm=get(".team-confirm");
     const normalize=value=>value.trim().toLowerCase();
@@ -388,27 +389,25 @@ async function open_team(org,user,call) {
     const roles=["staff","treasurer","admin"];
     const label=value=>value[0].toUpperCase()+value.slice(1);
     const privileges={
-        staff:"Staff can view records, download receipts and resend a previously emailed receipt to the address on file. They can’t edit records, issue receipts or manage settings.",
-        treasurer:"Treasurers have all Staff permissions and can edit donor details, import and edit donations, issue or replace receipts and email them in bulk. They can’t manage people or settings. Admins and the site owner can edit Treasurer drafts.",
-        admin:"Admins have all Treasurer permissions and can edit Treasurer drafts, void issued receipts and manage Staff and Treasurer access, receipt settings and outgoing email. Only the site owner can change Admin access."
+        staff:"Staff can view issued receipts, download PDFs and resend previously sent receipts to the original address. They can’t edit donations or issue receipts.",
+        treasurer:"Treasurers have all Staff permissions and can import and edit donations, update donor details, issue or replace receipts and email them in bulk. The organization admin and site owner can edit their drafts.",
+        admin:"The admin has all Treasurer permissions and can edit Treasurer drafts, void receipts, manage Staff and Treasurer access, and configure receipts and outgoing email."
     };
     function describe_role(){
-        const summary=get("#team-role-summary");
-        if(summary)summary.textContent=privileges[role.value];
+        get("#team-new-title").textContent=role.value==="admin"?"Assign admin":"Add person";
+        get("#team-role-summary").textContent=privileges[role.value];
     }
     function compare_roles(){
         const table=get("#team-permissions table");
         if(!table)return;
         const permissions=[
-            ["View donor records and receipt history","staff"],
-            ["Download existing receipts","staff"],
-            ["Resend one receipt to its original email address","staff"],
-            ["Import donations from QuickBooks","treasurer"],
-            ["Add, edit or delete donations","treasurer"],
-            ["Edit donor details","treasurer"],
+            ["View issued receipts and delivery history","staff"],
+            ["Download receipt PDFs","staff"],
+            ["Resend a previously sent receipt to the original address","staff"],
+            ["Import CSVs and edit donations and donor details","treasurer"],
             ["Issue or replace signed receipts","treasurer"],
-            ["Send receipts for the first time or in bulk","treasurer"],
-            ["Open and edit a Treasurer’s saved draft","admin"],
+            ["Send new receipts or email in bulk","treasurer"],
+            ["Open and edit drafts shared by Treasurers","admin"],
             ["Void issued receipts","admin"],
             ["Edit templates, numbering, logo and signature","admin"],
             ["Configure outgoing email","admin"],
@@ -437,7 +436,15 @@ async function open_team(org,user,call) {
         }
     }
     const manageable=member=>member.email!==own&&(owner||member.role==="staff"||member.role==="treasurer");
-    let people=new Map(), loading=false, saving=false, change=null;
+    const people=new Map();
+    let loading=false, saving=false, change=null, can_appoint=false;
+    function set_roles(select,current){
+        select.replaceChildren();
+        for(const value of roles){
+            if(value!=="admin"||can_appoint||current==="admin")select.add(new Option(label(value),value));
+        }
+        select.value=current;
+    }
 
     function clear() {
         change=null;
@@ -465,52 +472,97 @@ async function open_team(org,user,call) {
         button.textContent=text;
         button.setAttribute("aria-label",text+" for "+member.email);
         if(kind==="revoke")button.className="team-remove";
-        button.onclick=()=>propose(member.email,kind);
+        button.onclick=()=>propose(member.email,typeof kind==="string"?kind:kind.value,button);
         container.append(button);
+        return button;
     }
     function render(member) {
-        const row=document.createElement("li"), info=document.createElement("div"), meta=document.createElement("div");
+        const appointed=member.role==="admin";
+        const row=document.createElement(appointed?"div":"li"), info=document.createElement("div"), meta=document.createElement("div");
+        row.className="team-person";
         info.className="team-info";
         info.textContent=member.email;
         meta.className="team-meta";
-        meta.textContent=manageable(member)?(member.pending?"":"Active"):
-            label(member.role)+(own===member.email?" · You":"");
-        if(member.pending){
+        if(member.email===own)meta.textContent="You";
+        else if(!appointed&&!member.pending)meta.textContent="Active";
+        if(!appointed&&member.pending){
             const badge=document.createElement("span");
             badge.className="team-pending";
             badge.textContent="Pending";
             meta.append(badge);
         }
-        info.append(meta);
+        if(!appointed||member.email===own)info.append(meta);
         row.append(info);
         if(manageable(member)){
             const controls=document.createElement("div");
             controls.className="team-controls";
-            const select=role.cloneNode(true);
-            select.removeAttribute("name");
-            select.removeAttribute("aria-describedby");
-            select.value=member.role;
+            const select=document.createElement("select"), scope=document.createElement("p");
+            set_roles(select,member.role);
             select.setAttribute("aria-label","Role for "+member.email);
-            select.onchange=()=>{
-                const next=select.value;
-                select.value=member.role;
-                propose(member.email,next);
-            };
+            scope.className="team-member-summary";
+            scope.setAttribute("aria-live","polite");
             controls.append(select);
-            if(member.pending)action(controls,"Resend",member,"resend");
-            action(controls,member.pending?"Cancel invite":"Revoke",member,"revoke");
-            row.append(controls);
+            const edit=action(controls,"Review",member,select);
+            edit.className="primary";
+            edit.hidden=true;
+            const resend=member.pending?action(controls,"Resend",member,"resend"):null;
+            const remove=action(controls,member.pending?"Cancel invite":"Revoke",member,"revoke");
+            select.onchange=()=>{
+                const changed=select.value!==member.role;
+                edit.hidden=!changed;
+                if(resend)resend.hidden=changed;
+                remove.hidden=changed;
+                scope.textContent=changed?privileges[select.value]:"";
+            };
+            row.append(controls,scope);
         }
-        list.append(row);
+        (appointed?admin_content:list).append(row);
+    }
+    function render_directory(reserved){
+        const all=[...people.values()], appointed=all.filter(person=>person.role==="admin");
+        const count=all.length-appointed.length;
+        can_appoint=owner&&!reserved&&appointed.length===0;
+        const badge=get("#team-admin-state");
+        badge.dataset.state=reserved?"reserved":!appointed.length?"vacant":appointed.some(person=>person.pending)?"pending":"assigned";
+        badge.textContent=({vacant:"Vacant",pending:"Invitation pending",assigned:"Assigned",reserved:"Reserved"})[badge.dataset.state];
+        set_roles(role,role.value==="treasurer"||role.value==="admin"&&can_appoint?role.value:"staff");
+        describe_role();
+        for(const person of all)render(person);
+        if(reserved){
+            const note=document.createElement("p");
+            note.textContent="An unavailable account holds the admin role. Its access must be resolved before another admin can be appointed.";
+            admin_content.append(note);
+        }else if(can_appoint){
+            const note=document.createElement("p"), assign=document.createElement("button");
+            note.textContent=count?"Invite someone or select Admin beside an existing member.":"Invite someone to manage this organization.";
+            assign.type="button";
+            assign.className="team-assign";
+            assign.textContent="Assign admin";
+            assign.onclick=()=>{
+                role.value="admin";
+                describe_role();
+                email.focus();
+            };
+            admin_content.append(note,assign);
+        }else if(owner){
+            const note=document.createElement("p");
+            note.textContent=appointed[0].pending?"To appoint someone else, change the pending role or cancel the invitation first.":
+                "To appoint someone else, change the current admin’s role or revoke access first.";
+            admin_content.append(note);
+        }
+        get(".org-count").textContent=count;
+        members.hidden=!count;
+        form.hidden=admin.hidden=false;
     }
     async function load(message="",warning=false,failure="") {
         if(loading||saving||!active())return;
         loading=true;
         change=null;
+        can_appoint=false;
         people.clear();
         list.replaceChildren();
-        describe_role();
-        form.hidden=review.hidden=get("#team-empty").hidden=true;
+        admin_content.replaceChildren();
+        form.hidden=review.hidden=admin.hidden=members.hidden=true;
         directory.hidden=false;
         refresh.disabled=true;
         get(".org-count").textContent="";
@@ -520,17 +572,16 @@ async function open_team(org,user,call) {
             const result=await call("people",org.id);
             if(!active())return;
             if(!Array.isArray(result.people))throw Error("Unable to retrieve the team.");
+            let reserved=false;
             for(const person of result.people) {
+                if(person.role==="admin"&&person.reserved===true){reserved=true;continue;}
                 if(!roles.includes(person.role)||typeof person.email!=="string"||typeof person.pending!=="boolean")
                     throw Error("Access details could not be verified. Refresh the list.");
                 const id=normalize(person.email);
                 if(!id||people.has(id))throw Error("The access list has changed. Refresh it before making changes.");
                 people.set(id,{email:id,role:person.role,pending:person.pending});
             }
-            for(const person of people.values())render(person);
-            get(".org-count").textContent=people.size;
-            get("#team-empty").hidden=people.size>0;
-            form.hidden=false;
+            render_directory(reserved);
             report(message,warning);
         } catch(e){
             if(!active())return;
@@ -543,22 +594,26 @@ async function open_team(org,user,call) {
             refresh.disabled=false;
         }
     }
-    function propose(address,next) {
+    function propose(address,next,trigger=email) {
         if(!active()||loading||saving||change||form.hidden)return;
         const member=people.get(address);
         const revoke=next==="revoke", resend=next==="resend";
-        const title=resend?"Resend invitation":revoke?(member?.pending?"Cancel invitation":"Revoke access"):member?"Change role":"Add person";
+        const title=resend?"Resend invitation":revoke?(member?.pending?"Cancel invitation":"Revoke access"):
+            next==="admin"?"Assign admin":member?"Change role":"Add person";
         if(address===own)return problem("You cannot change your own access.");
         if((member&&!manageable(member))||(!owner&&next==="admin"))return problem("Only the owner can manage organization administrators.");
+        if(next==="admin"&&!can_appoint)return problem("Change the current admin’s role or remove their access before assigning someone else.");
         if((resend&&!member?.pending)||(revoke&&!member)||member?.role===next)return;
         if(!roles.includes(next)&&!resend&&!revoke)return;
-        change={address,next,previous:member?.role||"none"};
+        change={address,next,previous:member?.role||"none",trigger};
         report();
         problem("");
         directory.hidden=true;
         review.hidden=false;
-        review.querySelector("h3").textContent=title;
-        review.querySelector("strong").textContent=address;
+        review.querySelector("h3").textContent=title+"?";
+        get("#team-address").textContent=address;
+        get("#team-current").textContent=member?label(member.role)+(member.pending?" · Pending":""):"None";
+        get("#team-next").textContent=revoke?"None":resend?label(member.role)+" · Unchanged":label(next);
         let intent,note,button;
         if(revoke){
             intent=member.pending?"Cancel this pending invitation to "+org.name+"?":"Remove this person's "+label(member.role)+" access to "+org.name+"?";
@@ -570,17 +625,20 @@ async function open_team(org,user,call) {
             button="Resend invitation";
         } else if(member){
             intent="Change this person's role at "+org.name+" from "+label(member.role)+" to "+label(next)+"?";
-            note=privileges[next]+(member.pending?" The invitation stays pending. Use Resend to email another invitation.":"");
-            button="Change role";
+            note=privileges[next]+" No new invitation will be sent.";
+            button=title;
         } else {
             intent="Give this person "+label(next)+" access to "+org.name+"?";
-            note=privileges[next]+" New users will receive an invitation by email. Existing accounts receive access immediately.";
-            button="Add and invite";
+            note=privileges[next]+" Verified users with a password get access immediately. New users receive an email invitation.";
+            button=next==="admin"?"Assign admin":"Add and invite";
         }
         get(".team-intent").textContent=intent;
         get(".team-note").textContent=note;
+        get(".team-impact").textContent=next==="admin"?"You keep site owner access across all organizations.":
+            member?.role==="admin"&&!resend?"The admin position will be vacant until you assign someone else.":"";
         confirm.textContent=button;
         confirm.className="team-confirm "+(revoke?"danger":"primary");
+        get(".team-body").scrollTop=0;
         back.focus();
     }
 
@@ -588,7 +646,7 @@ async function open_team(org,user,call) {
         if(!active()||!change||loading||saving)return;
         const {address,next,previous}=change;
         const member=people.get(address);
-        if((member?.role||"none")!==previous||address===own||(member&&!manageable(member))||(!owner&&next==="admin"))return;
+        if((member?.role||"none")!==previous||address===own||(member&&!manageable(member))||(next==="admin"&&!can_appoint))return;
         if(next==="resend"&&!member?.pending)return;
         saving=true;
         close.disabled=back.disabled=confirm.disabled=true;
@@ -614,24 +672,25 @@ async function open_team(org,user,call) {
         if(active())close.focus({preventScroll:true});
     }
     get("#team-organization").textContent=org.name;
+    get("#team-guide").textContent=owner?"As site owner, you can assign one admin per organization.":
+        "You can manage Staff and Treasurers. Only the site owner can change the organization admin.";
     compare_roles();
-    role.replaceChildren();
-    for(const value of roles)if(owner||value!=="admin")role.add(new Option(label(value),value));
     role.onchange=describe_role;
     form.onsubmit=event=>{
         event.preventDefault();
         if(loading||saving||change||!form.reportValidity())return;
         const address=normalize(email.value);
         if(address===own)return problem("You cannot change your own access.");
-        if(people.has(address))return problem("This address is already listed. Use the existing entry to manage access.");
+        if(people.has(address)&&role.value!=="admin")return problem("This address is already listed. Use the existing entry to manage access.");
         propose(address,role.value);
     };
     back.onclick=()=>{
         if(saving)return;
+        const trigger=change?.trigger||email;
         change=null;
         review.hidden=true;
         directory.hidden=false;
-        email.focus({preventScroll:true});
+        trigger.focus();
     };
     confirm.onclick=apply;
     refresh.onclick=()=>load();
