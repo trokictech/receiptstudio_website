@@ -274,6 +274,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         return purpose ? { purpose, memo: memo.trim() } : { purpose: memo.trim() };
     }
 
+    /* A stored memo, even an empty one, means the printed purpose is an override. */
+    function transaction_descriptions(item) {
+        const memo = item.memo ?? item.purpose ?? "";
+        const alt_purpose = item.memo === undefined ? "" : item.purpose;
+        const used = alt_purpose ? "alt_purpose" : memo ? "memo" : "";
+        return { memo, alt_purpose, used };
+    }
+
     function parse_csv(text,{date_order,currency="CAD"}={}) {
         if (typeof text !== "string" || text.includes("\0")) throw Error("Choose a QuickBooks CSV text file.");
         normalize_currency(currency);
@@ -579,7 +587,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     const ns_donations = { parse_csv, decode_csv, parse_addresses, _get_donors_active, tax_year, receipt_period, receipt_year,
-        receipt_years, _make_rx_number, filename, description_fields,
+        receipt_years, _make_rx_number, filename, description_fields, transaction_descriptions,
         _valid_date, _amount, number_plan, default_template, update_lines, matching_lines, currencies, normalize_currency, format_money };
     if (typeof module !== "undefined" && module.exports) module.exports = ns_donations;
     globalThis.ns_donations = ns_donations;
@@ -1192,9 +1200,13 @@ function repeat_review_key(lines,indices) {
     return JSON.stringify(keys.sort());
 }
 
+function receipt_indicator(svg) {
+    return `<small class="tx-used">${svg("Check")}Used on receipt</small>`;
+}
+
 /* Edit a copy until Save, Preview or Export explicitly reads the rows. */
 function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD",repeat_review="",on_change,svg}) {
-    const {_valid_date,_amount,description_fields}=ns_donations;
+    const {_valid_date,_amount,description_fields,transaction_descriptions}=ns_donations;
     const entries=[], removed=[], limit=2000;
     let active=null;
     let next_line=dx.reduce((line,item)=>Number.isSafeInteger(item.line)?Math.min(line,item.line):line,0)-1;
@@ -1209,7 +1221,7 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
     </div>
     <div class="tx-sheet">
         <div class="tx-columns" aria-hidden="true">
-            <span>Date</span><span>Transaction</span><span>Purpose</span><span class="num">Amount (${currency})</span>
+            <span>Date</span><span>Transaction</span><span>Memo</span><span>Alternate description</span><span class="num">Amount (${currency})</span>
         </div>
         <div class="tx-rows"></div>
         <div class="tx-empty" hidden>Add at least one transaction to this receipt.</div>
@@ -1234,7 +1246,8 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
     template.innerHTML=`<div class="tx-row" role="group">
         <div class="tx-date"><span class="tx-label">Date</span><span class="tx-value"></span></div>
         <div class="tx-number"><span class="tx-label">Transaction</span><span class="tx-value"></span></div>
-        <div class="tx-purpose"><span class="tx-label">Purpose</span><span class="tx-value"></span><small class="tx-alt" hidden>Alternate description</small></div>
+        <div class="tx-memo"><span class="tx-label">Memo</span><span class="tx-value"></span>${receipt_indicator(svg)}</div>
+        <div class="tx-alternate"><span class="tx-label">Alternate description</span><span class="tx-value"></span>${receipt_indicator(svg)}</div>
         <div class="tx-amount"><span class="tx-label">Amount (${currency})</span><span class="tx-value"></span></div>
         <div class="tx-actions">
             <button type="button" class="icon-btn tx-edit" title="Edit transaction">${svg("SquarePen")}</button>
@@ -1245,8 +1258,8 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
         <label class="tx-date"><span>Date</span><input name="date" type="date" required></label>
         <label class="tx-number"><span>Transaction</span><input name="tx_number" type="text" maxlength="128" placeholder="Reference" autocomplete="off" required></label>
         <label class="tx-amount"><span>Amount (${currency})</span><input name="amount" inputmode="decimal" type="text" placeholder="0.00" autocomplete="off" required></label>
-        <label class="tx-memo"><span>Memo</span><textarea name="memo" rows="2" maxlength="2000"></textarea></label>
-        <label class="tx-alternate"><span>Alternate description (optional)</span><textarea name="alt_purpose" rows="2" maxlength="2000" aria-describedby="tx-alt-help"></textarea></label>
+        <label class="tx-memo"><span>Memo</span><textarea name="memo" rows="2" maxlength="2000"></textarea>${receipt_indicator(svg)}</label>
+        <label class="tx-alternate"><span>Alternate description (optional)</span><textarea name="alt_purpose" rows="2" maxlength="2000" aria-describedby="tx-alt-help"></textarea>${receipt_indicator(svg)}</label>
         <small id="tx-alt-help">The receipt uses the alternate description if you enter one.</small>
         <div class="tx-actions">
             <button type="button" class="icon-btn tx-done" title="Done">${svg("Check")}<span>Done</span></button>
@@ -1270,12 +1283,19 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
         display(record);
         return record;
     }
+    function mark_description(row,used) {
+        const [memo,alternate]=row.querySelectorAll(".tx-used");
+        memo.hidden=used!=="memo";
+        alternate.hidden=used!=="alt_purpose";
+    }
     function display({row,item}) {
-        const [date,number,purpose,amount]=row.querySelectorAll(".tx-value");
+        const [date,number,memo,alternate,amount]=row.querySelectorAll(".tx-value");
+        const description=transaction_descriptions(item);
         date.textContent=item.date;
         number.textContent=item.tx_number;
-        purpose.textContent=item.purpose;
-        row.querySelector(".tx-alt").hidden=item.memo===undefined;
+        memo.textContent=description.memo||"—";
+        alternate.textContent=description.alt_purpose||"—";
+        mark_description(row,description.used);
         amount.textContent=Number.isSafeInteger(item.amount)?format(item.amount):"";
     }
     /* Only the row being edited has form fields. Keep the previous values
@@ -1288,8 +1308,9 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
         date.max=fiscal_end;
         date.value=item.date||"";
         number.value=item.tx_number||"";
-        memo.value=item.memo??item.purpose??"";
-        alt_purpose.value=item.memo===undefined?"":item.purpose;
+        const description=transaction_descriptions(item);
+        memo.value=description.memo;
+        alt_purpose.value=description.alt_purpose;
         amount.value=Number.isSafeInteger(item.amount)?format(item.amount):"";
         amount.onblur=()=>{
             const cents=_amount(amount.value,currency);
@@ -1348,9 +1369,14 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
             const {item}=record, editing=active?.record===record;
             const date=editing?active.date.value:item.date;
             const ref=(editing?active.number.value:item.tx_number||"").trim();
-            const {memo:original,...base}=item;
-            const memo=(editing?active.memo.value:original??item.purpose??"").trim();
-            const alt_purpose=(editing?active.alt_purpose.value:original===undefined?"":item.purpose).trim();
+            const line={...item,date,tx_number:ref};
+            if(editing){
+                const description=description_fields(active.memo.value,active.alt_purpose.value);
+                Object.assign(line,description);
+                if(description.memo===undefined)delete line.memo;
+            }
+            const {memo,alt_purpose,used}=transaction_descriptions(line);
+            if(editing)mark_description(active.row,used);
             const cents=editing?_amount(active.amount.value,currency):item.amount;
             let bad=false;
             const valid=(field,test,label,detail)=>{
@@ -1375,7 +1401,7 @@ function transaction_editor(container,{dx,fiscal_start,fiscal_end,currency="CAD"
                 "Check description","needs a valid alternate description of up to 2,000 characters.");
             if(!editing)record.row.classList.toggle("tx-invalid",bad);
             if(Number.isSafeInteger(cents) && Number.isSafeInteger(total+cents))total+=cents;
-            const line={...base,date,tx_number:ref,amount:cents,...description_fields(memo,alt_purpose)};
+            line.amount=cents;
             lines.push(line);
         });
         const repeats=ns_donations.matching_lines(lines);
@@ -1543,18 +1569,19 @@ function decode_draft(doc,org,currency) {
     }
     check(view&&[0,1,2].includes(view.tab)&&[10,25,50,100].includes(view.size)&&positive(view.page)&&
         string(view.search)&&[1,-1].includes(view.direction));
-    const keys=view.tab===1?["","date","tx_number","qb_name","purpose","amount"]:
+    const keys=view.tab===1?["","date","tx_number","qb_name","memo","alt_purpose","amount"]:
         ["","qb_name","rx_number","count","total","status","last_pdf_at","last_email_at"];
     const filters=view.tab===1?["all","repeats","nonpositive"]:["all","repeats","nonpositive","address","number",
         ...(view.tab===0?["ready","review","email"]:[])];
-    check(keys.includes(view.sort)&&filters.includes(view.filter));
+    const sort_key=view.tab===1&&view.sort==="purpose"?"memo":view.sort;
+    check(keys.includes(sort_key)&&filters.includes(view.filter));
     return {
         data:{rows:working_rows,issues:report.issues,summary_rows:report.summary_rows,report_total:report.report_total,
             imported_count:report.count,imported_total:report.total,imported_years:report.years,currency},
         source,fiscal_start,fiscal_end,start_number,issue_date,working_rows,sample:false,finalized,numbers,periods,
         addresses:pairs(doc.addresses),emails:pairs(doc.emails),overrides:pairs(doc.overrides,number),
         repeat_reviews:pairs(doc.repeat_reviews),draft_exports:pairs(doc.draft_exports,v=>string(v)&&Number.isFinite(Date.parse(v)),false),
-        tab:view.tab,sort_key:view.sort,direction:view.direction,page:view.page,page_size:view.size,filter:view.filter,
+        tab:view.tab,sort_key,direction:view.direction,page:view.page,page_size:view.size,filter:view.filter,
         search:view.search,selected:new Set()
     };
 }
@@ -2036,7 +2063,10 @@ function mount_studio(session_data,cloud) {
             if (d.dx.some(dx=>dx.amount<=0)) d.flags.push("Non-positive amount");
             if (d.dx.some(dx=>!dx.tx_number)) d.flags.push("Missing transaction number");
             d.no_email = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email);
-            for(const dx of d.dx) all_lines.push({...dx,id});
+            for(const dx of d.dx){
+                const {line,date,tx_number,amount}=dx;
+                all_lines.push({id,line,date,tx_number,amount,...ns_donations.transaction_descriptions(dx)});
+            }
         });
         all_lines.sort((a,b)=>a.line-b.line);
     }
@@ -2355,7 +2385,10 @@ function mount_studio(session_data,cloud) {
         const receipt = tab===1||d.finalized?"":icon_button("export-donor",
             (sample?"Export draft for ":"Issue or export receipt for ")+d.qb_name,sample?"Download":"ReceiptText");
         const action = `<td class="col-actions">${edit}${receipt}</td>`;
-        if(tab===1) return `<tr data-donor="${d.id}"><td>${item.date}</td><td class="code">${h(item.tx_number||"—")}</td><td class="wrap-text"><b>${h(d.qb_name)}</b></td><td class="wrap-text">${h(item.purpose||"Donation")}</td><td class="num amount">${money(item.amount)}</td>${action}</tr>`;
+        if(tab===1){
+            const description=key=>`<td class="wrap-text">${h(item[key]||"—")}${item.used===key?receipt_indicator(svg):""}</td>`;
+            return `<tr data-donor="${d.id}"><td>${item.date}</td><td class="code">${h(item.tx_number||"—")}</td><td class="wrap-text"><b>${h(d.qb_name)}</b></td>${description("memo")}${description("alt_purpose")}<td class="num amount">${money(item.amount)}</td>${action}</tr>`;
+        }
         const state = d.finalized?"Issued":d.flags.length? (tab===2?d.flags[0]+(d.flags.length>1?" +"+(d.flags.length-1):""):"Needs review"):repeat_warning(d)?"Repeated lines":"Ready";
         return `<tr data-donor="${d.id}" class="${checked?"selected":""}"><td class="check"><input type="checkbox" data-check="${d.id}" aria-label="Select ${h(d.qb_name)}" ${checked?"checked":""}></td>
         <td>${person(d)}</td><td class="code">${h(d.rx_number)}</td><td class="lines">${d.dx.length}</td>
@@ -2373,7 +2406,7 @@ function mount_studio(session_data,cloud) {
                 if(filter==="repeats" && !d.duplicates.some(dx=>dx.line===item.line)) return false;
                 if(filter==="nonpositive" && item.amount>0) return false;
             } else if(!matches(d)) return false;
-            return !q || [d.qb_name,d.rx_number,d.email,...(is_tx?[item.tx_number,item.date,item.purpose,item.memo??""]:[])].some(s=>s.toLowerCase().includes(q));
+            return !q || [d.qb_name,d.rx_number,d.email,...(is_tx?[item.tx_number,item.date,item.memo,item.alt_purpose]:[])].some(s=>s.toLowerCase().includes(q));
         });
         if(!is_tx) {
             const tax=year();
@@ -2391,7 +2424,7 @@ function mount_studio(session_data,cloud) {
         const size=visible.length, pages=Math.max(1,Math.ceil(size/page_size));
         page = Math.min(pages,Math.max(1,page));
         const start=(page-1)*page_size, end=Math.min(size,start+page_size);
-        const head = is_tx?header("date","Date")+header("tx_number","Transaction no.")+header("qb_name","Donor")+header("purpose","Purpose")+header("amount","Amount","num"):
+        const head = is_tx?header("date","Date")+header("tx_number","Transaction no.")+header("qb_name","Donor")+header("memo","Memo")+header("alt_purpose","Alternate description")+header("amount","Amount","num"):
             '<th class="check"><input type="checkbox" id="check-all" aria-label="Select all matching donors"></th>'+header("qb_name","Donor")+header("rx_number","Receipt no.","code")+header("count","Lines","lines")+header("total","Amount","num")+
             header("status",tab===2?"Issue":"Status","status")+header("last_pdf_at","Last PDF","last-pdf")+header("last_email_at","Last email","last-email");
         const all_good = tab===2 && filter==="all" && !donors.some(for_review) && !data.issues.length;

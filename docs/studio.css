@@ -220,7 +220,7 @@ details[open] summary{margin-bottom:14px}
 .panel{background:#f7f7fc;border-radius:10px;padding:16px;overflow-wrap:anywhere}
 .panel .metric{font-size:1.6rem;margin-top:6px}
 .detail{width:min(720px,95%)}
-.donor-editor{width:min(810px,95vw)}
+.donor-editor{width:min(880px,95vw)}
 .rx-field{position:relative;min-width:0}
 .rx-field .link{position:absolute;right:0;top:0;font-size:.79rem}
 #edit-total{font-size:1.1rem;font-variant-numeric:tabular-nums}
@@ -497,10 +497,10 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
 .tx-editor .link{min-height:30px;gap:5px;font-size:.84rem}
 .tx-editor .link .i{width:16px;height:16px}
 .tx-sheet{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:clamp(230px,38dvh,415px)}
-.tx-columns,.tx-row{display:grid;grid-template-columns:143px minmax(0,.85fr) minmax(0,1.3fr) 113px 76px;gap:8px;align-items:center;padding:9px 10px}
+.tx-columns,.tx-row{display:grid;grid-template-columns:104px minmax(94px,.82fr) minmax(0,1.15fr) minmax(148px,1.35fr) 109px 76px;gap:8px;align-items:center;padding:9px 10px}
 .tx-columns{position:sticky;top:0;z-index:1;background:var(--soft);color:var(--muted);font-size:.8rem;font-weight:550;border-bottom:1px solid var(--line)}
 .tx-columns span{padding-inline:4px}
-.tx-row{scroll-margin-top:42px;padding-block:5px}
+.tx-row{scroll-margin-top:42px;padding-block:8px;grid-template-areas:"date reference memo alternate amount actions"}
 .tx-row+.tx-row{border-top:1px solid var(--line)}
 .tx-sheet:has(.tx-editing) .tx-columns{display:none}
 .tx-row.tx-editing{
@@ -508,22 +508,25 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
  grid-template-areas:"date date reference reference amount amount" "memo memo memo alternate alternate alternate" "help help help help actions actions";
  background:var(--soft);padding-block:10px;gap:10px
 }
-.tx-editing .tx-date{grid-area:date}
-.tx-editing .tx-number{grid-area:reference}
-.tx-editing .tx-amount{grid-area:amount}
+.tx-date{grid-area:date}
+.tx-number{grid-area:reference}
+.tx-amount{grid-area:amount}
 .tx-memo{grid-area:memo}
 .tx-alternate{grid-area:alternate}
 #tx-alt-help{grid-area:help;align-self:center;font-size:.79rem;line-height:1.4;color:var(--muted)}
 .tx-editing .tx-actions{grid-area:actions;align-self:center;justify-content:flex-end;gap:8px}
 .tx-editing .tx-actions .icon-btn{width:auto;padding-inline:10px;font-size:.84rem;font-weight:600;gap:5px}
 .tx-row.tx-invalid{background:#fff9f9}
-.tx-row>:where(.tx-date,.tx-number,.tx-purpose,.tx-amount,label){min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.tx-row>:where(.tx-date,.tx-number,.tx-memo,.tx-alternate,.tx-amount){min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 .tx-row label span,.tx-label{font-size:.8rem;font-weight:550;color:var(--muted);line-height:16px}
 .tx-label{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;white-space:nowrap}
-.tx-alt{padding-inline:4px;color:var(--muted);font-size:.76rem;line-height:1.35}
-.tx-row>.tx-purpose{row-gap:0}
+.tx-used{display:flex;align-items:center;gap:4px;font-size:.75rem;line-height:1.4;color:var(--good);font-weight:600}
+.tx-used .i{width:14px;height:14px;flex:none}
+.tx-row>div:is(.tx-memo,.tx-alternate){row-gap:0}
+.tx-row>div .tx-used{padding-inline:4px}
+.tx-editing :is(.tx-memo,.tx-alternate){align-self:start}
 .tx-value{padding:4px;font-size:.85rem;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:pre-wrap}
-.tx-actions{display:flex;gap:4px}
+.tx-actions{grid-area:actions;display:flex;gap:4px}
 .tx-actions button{scroll-margin-block:48px 10px}
 .tx-actions .icon-btn .i{width:17px;height:17px}
 .tx-actions .tx-done{background:var(--violet);color:white}
@@ -542,24 +545,20 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
 .tx-editor .tx-duplicates .i{margin:0}
 .tx-reviewed{color:#12634e;font-size:.85rem;background:#ecf8f3;border-radius:10px}
 .tx-editor .tx-duplicates .link,.tx-reviewed .link{color:inherit;white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
-@container (max-width:595px){
+@container (max-width:695px){
  .tx-editor .tx-duplicates{grid-template-columns:auto minmax(0,1fr);row-gap:0}
  .tx-duplicates .link{grid-column:2;justify-self:start}
  .tx-editor .tx-sheet{max-height:none;overflow:visible}
  .tx-columns{display:none}
- .tx-row{grid-template-columns:minmax(142px,1.2fr) minmax(0,1fr);grid-template-areas:"date reference" "purpose amount" "actions actions";align-items:start;gap:10px;padding:13px 10px}
+ .tx-row{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"date reference" "memo alternate" "amount actions";align-items:start;gap:12px;padding:13px 10px}
  .tx-row.tx-editing{grid-template-areas:"date date reference reference amount amount" "memo memo memo alternate alternate alternate" "help help help help help help" "actions actions actions actions actions actions"}
  .tx-label{position:static;clip-path:none;width:auto;height:auto;overflow:visible}
- .tx-value,.tx-alt{padding:0}
- .tx-row>.tx-purpose{row-gap:6px}
+ .tx-value,.tx-row>div .tx-used{padding:0}
+ .tx-row>div:is(.tx-memo,.tx-alternate){row-gap:5px}
  .tx-amount input,.tx-amount .tx-value{text-align:left}
  .tx-editor .tx-row input,.tx-editor .tx-row textarea{min-height:40px;font-size:.9rem;padding-block:9px}
  .tx-editor .tx-row textarea{min-height:60px}
- .tx-date{grid-area:date}
- .tx-number{grid-area:reference}
- .tx-purpose{grid-area:purpose}
- .tx-amount{grid-area:amount}
- .tx-actions{grid-area:actions;justify-content:flex-end;gap:8px}
+ .tx-actions{justify-content:flex-end;gap:8px}
  .tx-actions .icon-btn{width:40px;height:40px}
  .tx-editing .tx-actions .icon-btn{padding-inline:12px}
  .tx-editor .link{min-height:38px}
@@ -568,7 +567,7 @@ td.last-pdf,td.last-email{color:#535c74;font-size:.83rem;font-variant-numeric:ta
  .tx-row.tx-editing{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"date date" "reference amount" "memo memo" "alternate alternate" "help help" "actions actions"}
 }
 @container (max-width:318px){
- .tx-row{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"date reference" "purpose purpose" "amount actions"}
+ .tx-row:not(.tx-editing){grid-template-areas:"date reference" "memo memo" "alternate alternate" "amount actions"}
  .tx-tools{gap:5px}
  .tx-editor .link{font-size:.8rem}
 }
