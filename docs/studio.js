@@ -2100,16 +2100,19 @@ function mount_studio(session_data,cloud) {
         render();
     }
     let store=null, sync_ready=false, sync_state="", sync_message="", last_view="", clearing=false;
-    let draft_owner="", owner_view=null, treasurer_drafts=[];
+    /* The site owner's directory also includes organization admins, so
+       an import stays available when its Treasurer becomes an Admin. */
+    let draft_owner="", owner_view=null, treasurer_drafts=[], draft_warning="";
     function draft_options(){
         if(!manages_drafts||!$("draft-owner"))return;
         const select=$("draft-owner");
         select.replaceChildren(new Option("My draft",""));
-        for(const entry of treasurer_drafts)select.add(new Option("Treasurer · "+entry.email,entry.owner));
+        for(const entry of treasurer_drafts)select.add(new Option("Shared · "+entry.email,entry.owner));
         select.value=draft_owner;
-        select.disabled=!treasurer_drafts.length;
+        select.disabled=busy||!treasurer_drafts.length;
         $("draft-picker").hidden=sample||!sync_ready;
-        $("draft-hint").textContent=draft_owner?"Edits here update the Treasurer’s draft.":"";
+        $("draft-hint").textContent=draft_warning||(draft_owner?"Edits here update the shared draft.":
+            treasurer_drafts.length?count(treasurer_drafts.length,"shared draft")+" available":"");
     }
     const view_key=()=>JSON.stringify([tab,page,page_size,filter,sort_key,direction,$("search").value]);
     function sync_notice(state,details=""){
@@ -2121,7 +2124,7 @@ function mount_studio(session_data,cloud) {
         status.dataset.state=state;
         status.textContent=saved?"Draft saved":state==="saving"?(clearing?"Clearing…":"Saving draft…"):
             state==="loading"?"Opening draft…":failed?(!sync_ready?"Draft unavailable":"Draft not saved"):"";
-        status.title=saved?(draft_owner?"Saved to the Treasurer’s draft":"Draft saved")+" · "+time_format.format(new Date(details)):"";
+        status.title=saved?(draft_owner?"Saved to the shared draft":"Draft saved")+" · "+time_format.format(new Date(details)):"";
         status.hidden=state==="empty"||saved&&sample;
         alert.hidden=!failed;
         $("sync-reason").textContent=sync_message;
@@ -2165,7 +2168,7 @@ function mount_studio(session_data,cloud) {
     async function read_cloud(owner=draft_owner,automatic=false){
         const previous=snapshot(), parked=saved_batch;
         const prior_owner=draft_owner, prior_state=sync_state, prior_title=$("sync-status").title;
-        let opening=true, saved_at, entries=treasurer_drafts, warning="";
+        let opening=true, saved_at, entries=[], warning="";
         function open_store(target){
             const request=target?(path,body)=>api(path,{...body,owner:target}):api;
             return create_draft_store(request,(state,details)=>{
@@ -2181,7 +2184,7 @@ function mount_studio(session_data,cloud) {
                 try{entries=(await api("draftList")).drafts;}
                 catch(err){
                     if(owner)throw err;
-                    warning="Could not check Treasurer drafts. Use Refresh drafts to try again.";
+                    warning="Could not check shared drafts. Use Refresh drafts to try again.";
                 }
                 if(owner&&!entries.some(d=>d.owner===owner)){
                     owner="";
@@ -2194,7 +2197,7 @@ function mount_studio(session_data,cloud) {
                 try{
                     saved=await other.read();
                     if(saved){owner=target;candidate=other;}
-                }catch{warning="Could not open the Treasurer’s draft. Use Refresh drafts to try again.";}
+                }catch{warning="Could not open the shared draft. Select it from the Draft menu to try again.";}
             }
             if(!root.isConnected)return;
             let next, adjusted=false, repaired=false, retired=[];
@@ -2215,6 +2218,7 @@ function mount_studio(session_data,cloud) {
             else load();
             owner_view=owner?saved.view:null;
             treasurer_drafts=entries;
+            draft_warning=warning;
             store=candidate;
             opening=false;
             sync_ready=true;
@@ -2231,7 +2235,6 @@ function mount_studio(session_data,cloud) {
                     message("Draft numbers corrected. The archived test number stays reserved.");
                 }else message(retired.length?"Inactive receipt "+retired.join(", ")+". Review the new draft number before issuing.":"Draft restored · "+source);
             }else sync_notice("empty");
-            if(warning)message(warning);
         }catch(err){
             if(root.isConnected){
                 draft_owner=prior_owner;
@@ -2248,7 +2251,7 @@ function mount_studio(session_data,cloud) {
             }
         }finally{busy=false;if(root.isConnected)draft_options();}
     }
-    async function switch_draft(owner){
+    async function switch_draft(owner,automatic=false){
         const select=$("draft-owner");
         select.value=draft_owner;
         if(busy||clearing||sample||!sync_ready)return;
@@ -2256,7 +2259,7 @@ function mount_studio(session_data,cloud) {
         try{
             if(!draft_owner&&data&&last_view!==view_key())save_cloud();
             await store.flush();
-            if(root.isConnected)await read_cloud(owner);
+            if(root.isConnected)await read_cloud(owner,automatic);
         }finally{busy=false;if(root.isConnected)draft_options();}
     }
     function init_sync(){
@@ -2279,7 +2282,9 @@ function mount_studio(session_data,cloud) {
             root.querySelector(".titlebar").after(picker);
             $("draft-owner").onchange=e=>switch_draft(e.target.value).catch(error);
         }
-        root.querySelector("footer span").innerHTML=svg("LockKeyhole")+"Treasurer drafts are shared with organization admins and the site owner.";
+        root.querySelector("footer span").innerHTML=svg("LockKeyhole")+(treasurer?
+            "Your organization admin and the site owner can open and edit your draft.":
+            "The site owner can open Admin and Treasurer drafts. Organization admins can open Treasurer drafts.");
         const protect=event=>{
             if(store?.dirty()||busy&&data&&!sample){
                 event.preventDefault();
@@ -2293,7 +2298,7 @@ function mount_studio(session_data,cloud) {
     async function retry_cloud(){
         if(!sync_ready||sync_state==="conflict"){
             if(store?.dirty()&&!confirm("Load the saved draft? Unsaved changes in this tab will be discarded."))return;
-            await read_cloud();
+            await read_cloud(draft_owner,!sync_ready);
             return;
         }
         busy=true;
@@ -2539,7 +2544,7 @@ function mount_studio(session_data,cloud) {
         if(draft_owner&&!book)throw Error("Choose My draft before importing a new report.");
         draft = { book };
         const lead = book?"Use the exact QuickBooks name for each donor. Fill in a copy of the template and import it here. Blank addresses leave existing entries unchanged.":
-            synced?"Importing saves donor details and transactions to your draft for this organization. "+(treasurer?"Your organization’s admins and the site owner can open and edit this draft. ":"")+"No receipts are issued or emailed.":
+            synced?"Importing saves donor details and transactions to your draft for this organization. "+(treasurer?"Your organization admin and the site owner":"The site owner")+" can open and edit this draft. No receipts are issued or emailed.":
             "Choose a QuickBooks report or a CSV with matching columns. Importing won’t issue receipts or send email. Drafts stay in this tab until you reload, sign out or switch organizations.";
         modal(book?"Import donor addresses":"Import donations",
             `<p>${lead}</p>${file_area(book?"Choose address list":"Choose donation CSV")}
@@ -3567,7 +3572,7 @@ function mount_studio(session_data,cloud) {
         ${area("address","Donor mailing address (optional)",d.address)}
         ${replacing?field("replacement-date","Replacement issue date",date,"date"):""}
         <div id="transactions"></div>
-        <span class="subtle">${replacing?"The original remains active until you confirm and issue the replacement.":synced&&!sample?(draft_owner?"Saving updates the Treasurer’s draft.":"Save changes to update your draft on all devices.")+" The QuickBooks file stays unchanged.":"Edits apply to this session. The QuickBooks file stays unchanged."}</span>`,
+        <span class="subtle">${replacing?"The original remains active until you confirm and issue the replacement.":synced&&!sample?(draft_owner?"Saving updates the shared draft.":"Save changes to update your draft on all devices.")+" The QuickBooks file stays unchanged.":"Edits apply to this session. The QuickBooks file stays unchanged."}</span>`,
         button("preview","Preview PDF","Eye")+(replacing?button("review-replacement","Review replacement","ChevronRight","btn primary"):
         button("single",sample?"Export":"Issue or export",sample?"Download":"ReceiptText")+button("save-detail","Save changes","Check","btn primary")),"detail donor-editor");
         let current;
@@ -3754,7 +3759,7 @@ function mount_studio(session_data,cloud) {
         modal("Using Receipt Studio",`<div><h3>Import a QuickBooks report</h3><p>Choose Import CSV to start a draft from QuickBooks or another compatible CSV. A new report replaces the current draft and edits after confirmation. Issued receipts stay in the register. Check past receipts to avoid issuing a second receipt for the same donation.</p></div>
         <div><h3>Clear an import</h3><p>Select the trash can beside the CSV filename or choose Clear draft below the table. Confirm to clear your draft for every receipt year in this organization. Your original CSV and issued receipts stay intact.</p></div>
         <div><h3>Try sample data</h3><p>Select the flask beside Help to practice with fictional donations. Select it again to return to the previous draft. Opening Issued or Receipt settings also leaves the sample. Sample edits stay in this tab.</p></div>
-        ${synced?"<div><h3>Work with saved drafts</h3><p>Each account has one draft per organization. Admins and the site owner can also open and edit a Treasurer’s draft using the Draft menu. Choose My draft to import a new report. Only the importer can clear or replace their CSV. Wait for Draft saved before switching devices. Sample data stays in this tab.</p></div>":""}
+        ${synced?"<div><h3>Work with saved drafts</h3><p>Each account has one draft per organization. The Draft menu lets organization admins open and edit Treasurer drafts. The site owner can also open and edit Admin drafts. Choose My draft to import a new report. Only the importer can clear or replace their CSV. Wait for Draft saved before switching devices. Sample data stays in this tab.</p></div>":""}
         <div><h3>Check the period and totals</h3><p>The year menu above the table lists the years in your import. Select one to update the date range and totals. Earlier years found only in the register appear under Issued receipts. Opening one keeps your draft in place. An Admin sets the annual start and numbering in Receipt settings. The report under Transactions compares the entire file with its QuickBooks total. Each donor keeps a fixed number while you search or sort.</p></div>
         <div><h3>Review each donor</h3><p>Open a donor to edit, add or remove transactions and preview the revised PDF. Save changes to update your draft’s totals. Use Review to import addresses in bulk. You can issue with matching lines or a blank donor address. Ready refers to app checks only.</p>
         <p>Use the pencil beside a transaction to edit its memo or enter an alternate description for the receipt. Clear the alternate description to print the memo again. The Transactions search checks both fields.</p>
@@ -3811,7 +3816,7 @@ function mount_studio(session_data,cloud) {
             }
             switch(action) {
                 case "sync-retry": await retry_cloud();break;
-                case "refresh-drafts": if(manages_drafts)await switch_draft(draft_owner);break;
+                case "refresh-drafts": if(manages_drafts)await switch_draft(draft_owner,!data&&!treasurer_drafts.length);break;
                 case "logout": {
                     if(!staff&&!await leave_workspace())return;
                     if(cloud)return cloud.logout();

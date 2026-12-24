@@ -391,7 +391,7 @@ async function open_team(org,user,call) {
     const privileges={
         staff:"Staff can view issued receipts, download PDFs and resend previously sent receipts to the original address. They can’t edit donations or issue receipts.",
         treasurer:"Treasurers have all Staff permissions and can import and edit donations, update donor details, issue or replace receipts and email them in bulk. The organization admin and site owner can edit their drafts.",
-        admin:"The admin has all Treasurer permissions and can edit Treasurer drafts, void receipts, manage Staff and Treasurer access, and configure receipts and outgoing email."
+        admin:"The admin has all Treasurer permissions and can edit Treasurer drafts, void receipts, manage Staff and Treasurer access, and configure receipts and outgoing email. The site owner can edit the admin’s draft."
     };
     function describe_role(){
         get("#team-new-title").textContent=role.value==="admin"?"Assign admin":"Add person";
