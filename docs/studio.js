@@ -327,11 +327,26 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         let columns = null, width = 8, summary_rows = 0, report_total = null, total_line = 0;
         let absolute_total = 0, first_date = "", last_date = "";
         const rows = [], issues = [], numbered = new Set(), addresses = new Map();
-        let group = null;
+        let group = null, block = null, separated = false;
+        const matched = [], summary_lines = [];
         function issue(line, message) { issues.push({ line, message }); }
+        function check_subtotal(line, subtotal, donor) {
+            if (subtotal === null) {
+                issue(line, "Invalid donor subtotal. Check the amount and currency.");
+            } else if (!donor?.name) {
+                issue(line, "Cannot match this subtotal to a single preceding donor. Check the source rows.");
+            } else if (subtotal !== donor.total) {
+                issue(line, "The donor subtotal of "+format_money(subtotal,currency)+" differs from the donation lines totaling "+format_money(donor.total,currency)+" "+currency+".");
+            } else {
+                matched.push(donor.name);
+            }
+        }
 
         for (const { fields, line } of _read_csv_file(text.replace(/^\uFEFF/, ""),delimiter)) {
-            if (fields.every(value => !value.trim())) continue;
+            if (fields.every(value => !value.trim())) {
+                separated = true;
+                continue;
+            }
             if (!columns) {
                 if (fields.filter(value => value.trim()).length === 1 && !_valid_date(fields[0].trim())) {
                     if (fields[0].trim()) group = { name: fields[0].trim(), total: 0 };
@@ -354,11 +369,31 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
             if (fields.length > width) {
                 issue(line, "Too many columns. Check for unquoted commas.");
+                block = null;
                 continue;
             }
+            /* A lookup formula can leave #N/A in the email column on
+               spacers and subtotals. Inspect every column, even unmapped
+               ones, before treating an undated row as report structure. */
+            const placeholder = email.toUpperCase()==="#N/A";
+            if (!raw_date && (placeholder || (raw && separated)) &&
+                fields.every((value,i)=>!value.trim() || i===columns.amount || (i===columns.email && placeholder))) {
+                ++summary_rows;
+                summary_lines.push(line);
+                if (raw) {
+                    check_subtotal(line,_amount(raw,currency),block);
+                    block = null;
+                    group = null;
+                }
+                separated = true;
+                continue;
+            }
+            if (separated) block = null;
+            separated = false;
             if (!tx_number && !qb_name.trim() && !email && !description.purpose && !address && raw_date) {
                 if (!raw && !/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(raw_date)) {
                     group = { name: raw_date, total: 0 };
+                    block = null;
                     ++summary_rows;
                     continue;
                 }
@@ -371,20 +406,23 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                         if (report_total !== null) issue(line, "The file contains multiple report totals.");
                         report_total = total;
                         total_line = line;
-                    } else if (group && group.total !== total) {
-                        issue(line, "The donor subtotal differs from the sum of its donation lines.");
+                    } else if (group && (group.has_lines || total!==0)) {
+                        check_subtotal(line,total,group);
                     }
                     group = null;
+                    block = null;
                     continue;
                 }
             }
             const date=dates.read(raw_date,line);
             if (!date) {
                 issue(line,invalid_date(raw_date));
+                block = null;
                 continue;
             }
             if (!qb_name.trim()) {
                 issue(line, "Missing donor name.");
+                block = null;
                 continue;
             }
             const unit=field("currency").trim().toUpperCase();
@@ -392,11 +430,18 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             const amount = _amount(raw,currency);
             if (amount === null) {
                 issue(line, "Missing or invalid "+currency+" donation amount. Check the currency and use at most two decimal places.");
+                block = null;
                 continue;
             }
             absolute_total += Math.abs(amount);
             if (!Number.isSafeInteger(absolute_total)) throw Error("The report exceeds the supported range for exact cent totals.");
+            /* A subtotal can describe just one donor. Never fold an
+               unlabeled grand total into the last donor's transactions. */
+            block ??= { name: qb_name, total: 0 };
+            if (block.name !== qb_name) block.name = null;
+            block.total += amount;
             if (group) {
+                group.has_lines = true;
                 group.total += amount;
                 if (group.name !== qb_name.trim()) issue(line, "The donor name differs from the QuickBooks group heading.");
             }
@@ -435,7 +480,36 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             issue(total_line, "The QuickBooks report total differs from the sum of the imported donation lines.");
         }
         issues.sort((left, right) => left.line - right.line);
-        return { rows, issues, summary_rows, report_total, first_date, last_date, date_order:order, date_example:dates.preview(order), currency };
+        const subtotals_checked = matched.filter(name=>numbered.has(name)).length;
+        return { rows, issues, summary_rows, summary_lines, subtotals_checked, report_total, first_date, last_date, date_order:order, date_example:dates.preview(order), currency };
+    }
+
+    /* Older drafts have line numbers but no source cells for rejected rows.
+       Only update the report if the original file accounts for each warning
+       and reproduces every stored transaction without a single edit. */
+    function can_recheck(data) {
+        return data.subtotals_checked===undefined && data.issues.length>0 && data.issues.every(i=>
+            i.message==="Invalid donation date. Use a valid day, month and four-digit year." ||
+            i.message==="Invalid donation date. The date cell is blank.");
+    }
+    function recheck_report(text,data,working_rows) {
+        if (!can_recheck(data)) throw Error("This report cannot be rechecked.");
+        const date_order = data.date_order==="SAME" ? undefined : data.date_order;
+        const parsed = parse_csv(text,{date_order,currency:data.currency});
+        if (parsed.issues.length) {
+            const first = parsed.issues[0];
+            throw Error("Line "+first.line+" · "+first.message+" The draft is unchanged.");
+        }
+        const lines = new Set(parsed.summary_lines);
+        const keys = ["line","date","qb_name","tx_number","purpose","memo","amount","email","address"];
+        if (lines.size!==data.issues.length || !data.issues.every(i=>lines.delete(i.line)) ||
+            parsed.summary_rows!==data.summary_rows+data.issues.length || parsed.report_total!==data.report_total ||
+            parsed.rows.length!==(data.imported_count??data.rows.length) || parsed.rows.length!==working_rows.length ||
+            parsed.rows.reduce((n,r)=>n+r.amount,0)!==(data.imported_total??data.rows.reduce((n,r)=>n+r.amount,0)) ||
+            parsed.rows.some((row,i)=>keys.some(key=>row[key]!==working_rows[i][key]))) {
+            throw Error("The CSV does not match the draft’s transactions and flagged lines. Check the original file and any edits. The draft is unchanged.");
+        }
+        return {issues:[],summary_rows:parsed.summary_rows,subtotals_checked:parsed.subtotals_checked,date_order:parsed.date_order};
     }
 
     /* The label is always the year of the last day. A recurring start
@@ -624,7 +698,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         return result;
     }
 
-    const ns_donations = { parse_csv, decode_csv, parse_addresses, _get_donors_active, tax_year, receipt_period, receipt_year,
+    const ns_donations = { parse_csv, decode_csv, can_recheck, recheck_report, parse_addresses, _get_donors_active, tax_year, receipt_period, receipt_year,
         receipt_years, _make_rx_number, filename, description_fields, transaction_descriptions,
         _valid_date, _amount, number_plan, default_template, update_lines, matching_lines, currencies, normalize_currency, format_money, date_formats };
     if (typeof module !== "undefined" && module.exports) module.exports = ns_donations;
@@ -1533,6 +1607,7 @@ function draft_document(state,org,currency,assignments) {
         format:1,numbering_version:2,org,currency,source,fiscal_start,fiscal_end,start_number,issue_date,
         report:{
             ...(data.date_order?{date_order:data.date_order}:{}),
+            ...(data.subtotals_checked!==undefined?{subtotals_checked:data.subtotals_checked}:{}),
             total:data.imported_total??data.rows.reduce((sum,row)=>sum+row.amount,0),
             count:data.imported_count??data.rows.length,
             years:data.imported_years??[...new Set(data.rows.map(r=>r.date.slice(0,4)))],
@@ -1571,6 +1646,8 @@ function decode_draft(doc,org,currency) {
         (report.report_total===null||Number.isSafeInteger(report.report_total))&&Array.isArray(report.issues)&&
         report.issues.every(i=>i&&positive(i.line)&&string(i.message)));
     check(report.date_order===undefined||["MDY","DMY","YMD","SAME"].includes(report.date_order));
+    check(report.subtotals_checked===undefined||(Number.isSafeInteger(report.subtotals_checked)&&
+        report.subtotals_checked>=0&&report.subtotals_checked<=report.summary_rows&&report.subtotals_checked<=report.count));
     check(Array.isArray(doc.rows)&&doc.rows.length>0);
     const ids=new Set(),names=new Set();
     let absolute=0;
@@ -1617,6 +1694,7 @@ function decode_draft(doc,org,currency) {
     check(keys.includes(sort_key)&&filters.includes(view.filter));
     return {
         data:{rows:working_rows,issues:report.issues,summary_rows:report.summary_rows,report_total:report.report_total,
+            ...(report.subtotals_checked!==undefined?{subtotals_checked:report.subtotals_checked}:{}),
             ...(report.date_order?{date_order:report.date_order}:{}),
             imported_count:report.count,imported_total:report.total,imported_years:report.years,currency},
         source,fiscal_start,fiscal_end,start_number,issue_date,working_rows,sample:false,finalized,numbers,periods,
@@ -2660,14 +2738,17 @@ function mount_studio(session_data,cloud) {
         $("file-result").hidden=true;
         $("file-result").replaceChildren();
     }
+    async function csv_text(file) {
+        if(file.size>25000000)throw Error("Choose a CSV under 25 MB.");
+        return decode_csv(new Uint8Array(await file.arrayBuffer()));
+    }
     async function read_file(file) {
         if(!file)return;
         const token=++modal_id, book=draft.book;
         if(!book&&draft.name)$("date-order").value="";
         reset_preview(book);
         $("csv").value="";
-        if(file.size>25000000) throw Error("Choose a CSV under 25 MB.");
-        const text = decode_csv(new Uint8Array(await file.arrayBuffer()));
+        const text=await csv_text(file);
         if(!dialog.open || token!==modal_id) return;
         preview_file(file.name,text,book);
     }
@@ -2706,6 +2787,9 @@ function mount_studio(session_data,cloud) {
             if(p.issues.length) summary+=` · ${count(p.issues.length,"issue")} to inspect`;
             const dates=p.first_date===p.last_date?p.first_date:p.first_date+" to "+p.last_date;
             details=`<p>${dates}</p>`;
+            if(p.subtotals_checked)details+=`<p>${count(p.subtotals_checked,"donor subtotal")} matched. Subtotals are excluded from donations.</p>`;
+            const mismatch=p.issues.find(i=>i.message.includes("subtotal"));
+            if(mismatch)details+=callout("Line "+mismatch.line+" · "+mismatch.message,"warning");
             const invalid=p.issues.filter(i=>i.message.startsWith("Invalid donation date"));
             if(invalid.length){
                 const first=invalid[0];
@@ -2767,14 +2851,56 @@ function mount_studio(session_data,cloud) {
     }
     function report() {
         const total=data.imported_total??sum(data.rows,"amount");
-        const details=[["Date format",date_labels[data.date_order]||"Not recorded"],["Donation lines",data.imported_count??data.rows.length],["Report rows skipped",data.summary_rows],
+        const recheck=!sample&&ns_donations.can_recheck(data);
+        const details=[["Date format",date_labels[data.date_order]||"Not recorded"],["Donation lines",data.imported_count??data.rows.length],["Report rows excluded",data.summary_rows],
+            ...(data.subtotals_checked?[["Donor subtotals matched",data.subtotals_checked]]:[]),
             ["Organization currency",opts.currency],["Imported total",money(total)],["QuickBooks total",data.report_total===null?"Not provided":money(data.report_total)],
             ["After edits",money(sum(working_rows,"amount"))],["Current period",money(sum(donors,"total"))],["Lines with a match",donors.reduce((n,d)=>n+d.duplicates.length,0)],
             ["Donors without valid email",donors.filter(d=>d.no_email).length]];
+        const guidance=recheck?"Choose the original CSV to check whether the flagged lines are separators or subtotals. This won’t replace the draft.":
+            "Correct the source file and import it again before final export. Drafts use only the accepted rows.";
+        draft=null;
         modal("Import report",`<div class="panel stack"><strong>${h(source)}</strong>${details.map(([l,v])=>`<div class="spread note">${l}<b>${v}</b></div>`).join("")}</div>
-        ${data.issues.length?callout("Correct the source file and import it again before final export. Drafts use only the accepted rows.","warning")+data.issues.slice(0,30).map(i=>`<p><b>Line ${i.line}</b> · ${h(i.message)}</p>`).join(""):tag(true,"No import issues")}
+        ${recheck?'<input type="file" id="recheck-csv" accept=".csv,text/csv" hidden>':""}
+        ${data.issues.length?callout(guidance,"warning")+data.issues.slice(0,30).map(i=>`<p><b>Line ${i.line}</b> · ${h(i.message)}</p>`).join(""):tag(true,"No import issues")}
         <p>Repeated and split lines are included. A missing email does not affect a printed receipt. Blank transaction numbers are kept only for donors with another numbered entry.</p>`,
-        (data.issues.length?button("issues","All issues","FileDown"):"")+button("close","Done","","btn primary"));
+        (data.issues.length?button("issues","All issues","FileDown"):"")+
+        (recheck?button("recheck","Recheck CSV","RefreshCw"):"")+button("close","Done","","btn primary"));
+        if(recheck)$("recheck-csv").onchange=e=>recheck_file(e.target.files[0]);
+    }
+    async function recheck_file(file){
+        if(!file)return;
+        const token=++modal_id, target=data;
+        $("recheck-csv").value="";
+        $("error").textContent="";
+        try{
+            const text=await csv_text(file);
+            if(!dialog.open||token!==modal_id||target!==data)return;
+            const changes=ns_donations.recheck_report(text,data,working_rows);
+            draft={target,changes};
+            modal("Update import report?",`<div class="panel stack"><strong>${h(source)}</strong>
+                <p>${count(working_rows.length,"donation line")} · ${amount_label(sum(working_rows,"amount"))}</p>
+                ${changes.subtotals_checked?`<p>${count(changes.subtotals_checked,"donor subtotal")} matched.</p>`:""}</div>
+                <p>Every donation matches. We verified ${count(data.issues.length,"flagged line")} as report formatting or subtotals.</p>
+                <p>This clears the import warnings on ${draft_owner?"the shared draft":"your draft"}. Donations, contact edits, receipt numbers and issued receipts stay unchanged.</p>`,
+                save_buttons("update-report","Update report","Check"));
+        }catch(err){
+            if(dialog.open&&token===modal_id)error(err);
+        }
+    }
+    async function update_report(){
+        if(!dialog.open||!draft?.changes||draft.target!==data||sample)return;
+        busy=true;
+        try{
+            if(synced)await store.flush();
+            if(!dialog.open||draft?.target!==data)return;
+            data={...data,...draft.changes};
+            save_cloud();
+            render();
+            dialog.close();
+            if(synced)await store.flush();
+            message("Import report updated. Donations are unchanged.");
+        }finally{busy=false;}
     }
     async function choose_year(value) {
         const select=$("receipt-year");
@@ -3944,6 +4070,8 @@ function mount_studio(session_data,cloud) {
                 case "book-csv": download(csv([["Name","Address"],...donors.map(d=>[d.qb_name,d.address])]),"donor_addresses.csv");break;
                 case "sample-csv": download(studio_assets.sample,"sample.csv");break;
                 case "report": report();break;
+                case "recheck": $("recheck-csv").click();break;
+                case "update-report": await update_report();break;
                 case "issues": download(csv([["Line","Message"],...data.issues.map(i=>[i.line,i.message])]),"import_issues.csv");break;
                 case "settings": leave_sample();settings();break;
                 case "save-settings":
