@@ -76,6 +76,10 @@ h1{font-size:clamp(1.65rem,2.2vw,2.05rem);letter-spacing:-.05em;line-height:1.2;
 #file-result strong{overflow-wrap:anywhere}
 #file-result .panel p+p{margin-top:5px}
 #file-result .panel p:first-of-type{font-weight:600;color:var(--ink)}
+#file-result .panel .callout{margin-top:10px}
+#date-order{font-weight:400}
+#date-order[aria-invalid=true]{border-color:#b16d17}
+#date-hint[data-state=warning]{color:#875111;font-weight:550}
 #currency,#date-order{min-width:0;width:100%;text-overflow:ellipsis}
 .titlebar .title #source:empty{display:none}
 @media(max-width:790px){

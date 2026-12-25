@@ -177,43 +177,81 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         return parentheses||sign==="-"?-cents:cents;
     }
 
+    const date_formats=Object.freeze({MDY:"MM/DD/YYYY",DMY:"DD/MM/YYYY",YMD:"YYYY-MM-DD"});
+
+    /* Only echo short, date-like values. This message can appear in a
+       saved draft or an exported report even if the columns were wrong. */
+    function invalid_date(value){
+        const label="Invalid donation date";
+        if(!value)return label+". The date cell is blank.";
+        const numeric=/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/;
+        if(numeric.test(value)){
+            const year=/^\d{4}[-/.]|[-/.]\d{4}$/.test(value);
+            return label+" “"+value+"”. "+(year?"Check the calendar date and separators.":"Use a four-digit year.");
+        }
+        if(/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}[ T]\d{1,2}:\d{2}/i.test(value))
+            return label+". The cell includes a time. Export the date only.";
+        return label+". Use a numeric date with a four-digit year, such as 2026-12-31.";
+    }
+
     /* Use valid calendar dates across the report. A month and day both
        below 13 are not evidence of the author's regional preference. */
     function date_reader(order) {
-        if(order&&!["DMY","MDY"].includes(order))throw Error("Choose day first or month first.");
-        let detected="", example="", regional=false;
+        if(order&&(typeof order!=="string"||!Object.hasOwn(date_formats,order)))throw Error("Choose a supported date format.");
+        let detected="", regional=null, year_first=null;
         const iso=(y,m,d)=>y+"-"+m.padStart(2,"0")+"-"+d.padStart(2,"0");
+        function conflict(message){
+            const error=Error(message);
+            error.code="DATE_CONFLICT";
+            return error;
+        }
         function read(value,line) {
             const ymd=/^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(value);
             if(ymd){
                 const result=iso(ymd[1],ymd[3],ymd[4]);
-                return _valid_date(result)?result:null;
+                if(!_valid_date(result))return null;
+                year_first??={value,date:result,line};
+                return result;
             }
             const match=/^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/.exec(value);
             if(!match)return null;
             const dmy=iso(match[4],match[3],match[1]),mdy=iso(match[4],match[1],match[3]);
             const day=_valid_date(dmy),month=_valid_date(mdy);
             if(!day&&!month)return null;
-            regional=true;
+            if(order==="YMD")throw conflict("Line "+line+" ("+value+") conflicts with YYYY-MM-DD. Choose Auto-detect or a format with the year last.");
+            const choices={DMY:dmy,MDY:mdy};
             if(day!==month){
                 const evidence=day?"DMY":"MDY";
-                if((detected&&detected!==evidence)||(order&&order!==evidence))
-                    throw Error("Line "+line+" conflicts with the date order in this report. Use one date order or YYYY-MM-DD throughout.");
+                if(detected&&detected!==evidence)
+                    throw conflict("Line "+line+" ("+value+") conflicts with other dates in this file. Use one date order or YYYY-MM-DD throughout.");
+                if(order&&order!==evidence)
+                    throw conflict("Line "+line+" ("+value+") conflicts with "+date_formats[order]+". Check the file or choose "+date_formats[evidence]+".");
+                if(!detected)regional={value,choices};
                 detected=evidence;
-            }else if(dmy!==mdy&&!example)example=value;
-            return {DMY:dmy,MDY:mdy};
+            }else if(!detected&&dmy!==mdy&&regional?.choices.MDY===regional?.choices.DMY)regional={value,choices};
+            regional??={value,choices};
+            return choices;
         }
         function resolve(){
-            if(!regional)return "YMD";
-            if(!order&&!detected&&example){
+            if(!regional){
+                if(year_first&&order&&order!=="YMD")
+                    throw conflict("Line "+year_first.line+" ("+year_first.value+") conflicts with "+date_formats[order]+". Choose Auto-detect or YYYY-MM-DD.");
+                return "YMD";
+            }
+            if(!order&&!detected&&regional.choices.MDY!==regional.choices.DMY){
                 const error=Error("Choose whether the day or month comes first in this file.");
                 error.code="DATE_ORDER";
-                error.example=example;
+                error.example=regional.value;
+                error.choices=regional.choices;
                 throw error;
             }
             return detected||order||"SAME";
         }
-        return {read,resolve};
+        function preview(format){
+            if(!regional)return {value:year_first.value,date:year_first.date};
+            return {value:regional.value,date:regional.choices[format==="MDY"?"MDY":"DMY"]};
+        }
+        return {read,resolve,preview};
     }
 
     function separator(text) {
@@ -342,7 +380,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             }
             const date=dates.read(raw_date,line);
             if (!date) {
-                issue(line, "Invalid donation date. Use a valid day, month and four-digit year.");
+                issue(line,invalid_date(raw_date));
                 continue;
             }
             if (!qb_name.trim()) {
@@ -397,7 +435,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             issue(total_line, "The QuickBooks report total differs from the sum of the imported donation lines.");
         }
         issues.sort((left, right) => left.line - right.line);
-        return { rows, issues, summary_rows, report_total, first_date, last_date, date_order:order, currency };
+        return { rows, issues, summary_rows, report_total, first_date, last_date, date_order:order, date_example:dates.preview(order), currency };
     }
 
     /* The label is always the year of the last day. A recurring start
@@ -588,7 +626,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     const ns_donations = { parse_csv, decode_csv, parse_addresses, _get_donors_active, tax_year, receipt_period, receipt_year,
         receipt_years, _make_rx_number, filename, description_fields, transaction_descriptions,
-        _valid_date, _amount, number_plan, default_template, update_lines, matching_lines, currencies, normalize_currency, format_money };
+        _valid_date, _amount, number_plan, default_template, update_lines, matching_lines, currencies, normalize_currency, format_money, date_formats };
     if (typeof module !== "undefined" && module.exports) module.exports = ns_donations;
     globalThis.ns_donations = ns_donations;
 })();
@@ -1494,6 +1532,7 @@ function draft_document(state,org,currency,assignments) {
     return {
         format:1,numbering_version:2,org,currency,source,fiscal_start,fiscal_end,start_number,issue_date,
         report:{
+            ...(data.date_order?{date_order:data.date_order}:{}),
             total:data.imported_total??data.rows.reduce((sum,row)=>sum+row.amount,0),
             count:data.imported_count??data.rows.length,
             years:data.imported_years??[...new Set(data.rows.map(r=>r.date.slice(0,4)))],
@@ -1531,6 +1570,7 @@ function decode_draft(doc,org,currency) {
         report.years.every(y=>string(y)&&/^\d{4}$/.test(y))&&Number.isSafeInteger(report.summary_rows)&&
         (report.report_total===null||Number.isSafeInteger(report.report_total))&&Array.isArray(report.issues)&&
         report.issues.every(i=>i&&positive(i.line)&&string(i.message)));
+    check(report.date_order===undefined||["MDY","DMY","YMD","SAME"].includes(report.date_order));
     check(Array.isArray(doc.rows)&&doc.rows.length>0);
     const ids=new Set(),names=new Set();
     let absolute=0;
@@ -1577,6 +1617,7 @@ function decode_draft(doc,org,currency) {
     check(keys.includes(sort_key)&&filters.includes(view.filter));
     return {
         data:{rows:working_rows,issues:report.issues,summary_rows:report.summary_rows,report_total:report.report_total,
+            ...(report.date_order?{date_order:report.date_order}:{}),
             imported_count:report.count,imported_total:report.total,imported_years:report.years,currency},
         source,fiscal_start,fiscal_end,start_number,issue_date,working_rows,sample:false,finalized,numbers,periods,
         addresses:pairs(doc.addresses),emails:pairs(doc.emails),overrides:pairs(doc.overrides,number),
@@ -2537,8 +2578,21 @@ function mount_studio(session_data,cloud) {
         $("pages").hidden = !size;
     }
 
-    function file_area(label) {
-        return `<input id="csv" type="file" accept=".csv,text/csv" hidden><button class="drop" id="drop" data-action="browse">${svg("CloudUpload")}<strong>${label}</strong><span class="subtle">Drop a CSV here or click to browse</span></button><div id="file-result" hidden></div>`;
+    const date_labels={...ns_donations.date_formats,SAME:"Day and month match"};
+    const date_help="Use a four-digit year. Slashes, dashes and dots are supported.";
+    function file_area(label,book) {
+        return `<input id="csv" type="file" accept=".csv,text/csv" hidden><button class="drop" id="drop" data-action="browse">${svg("CloudUpload")}<strong>${label}</strong><span class="subtle">Drop a CSV here or click to browse</span></button>
+            ${book?"":`<div class="field">
+                <label for="date-order">Date format</label>
+                <select id="date-order" aria-describedby="date-hint">
+                    <option value="">Auto-detect</option>
+                    <option value="MDY">Month first · ${date_labels.MDY}</option>
+                    <option value="DMY">Day first · ${date_labels.DMY}</option>
+                    <option value="YMD">Year first · ${date_labels.YMD}</option>
+                </select>
+                <small id="date-hint" role="status" aria-atomic="true">${date_help}</small>
+            </div>`}
+            <div id="file-result" hidden></div>`;
     }
     function import_dialog(book=false) {
         if(draft_owner&&!book)throw Error("Choose My draft before importing a new report.");
@@ -2547,7 +2601,7 @@ function mount_studio(session_data,cloud) {
             synced?"Importing saves donor details and transactions to your draft for this organization. "+(treasurer?"Your organization admin and the site owner":"The site owner")+" can open and edit this draft. No receipts are issued or emailed.":
             "Choose a QuickBooks report or a CSV with matching columns. Importing won’t issue receipts or send email. Drafts stay in this tab until you reload, sign out or switch organizations.";
         modal(book?"Import donor addresses":"Import donations",
-            `<p>${lead}</p>${file_area(book?"Choose address list":"Choose donation CSV")}
+            `<p>${lead}</p>${file_area(book?"Choose address list":"Choose donation CSV",book)}
             <div class="spread links">${button(book?"book-csv":"sample-csv",book?"Download address template":"Download sample CSV","Download","link")}<span class="subtle">${svg("LockKeyhole")} ${synced?"Saved draft":"Local processing"}</span></div>
             ${book?"":`<details class="csv-guide"><summary>Expected columns</summary>
                 <div class="csv-columns">
@@ -2572,6 +2626,13 @@ function mount_studio(session_data,cloud) {
         drop.ondragleave=()=>drop.classList.remove("drag");
         drop.ondrop=e=>{e.preventDefault();drop.classList.remove("drag");read_file(e.dataTransfer.files[0]).catch(error);};
         $("csv").onchange=e=>read_file(e.target.files[0]).catch(error);
+        if(!book)$("date-order").onchange=()=>{
+            if(draft.text===undefined)return;
+            ++modal_id;
+            const {name,text}=draft;
+            reset_preview(book);
+            try{preview_file(name,text,book);}catch(err){error(err);}
+        };
     }
     function import_scope(incoming=null){
         const current=real_batch();
@@ -2584,57 +2645,72 @@ function mount_studio(session_data,cloud) {
             `<p>${sample?"Importing your report turns off Sample data. ":""}Each CSV opens as a new draft. Imports don’t merge.</p>`;
         return warning+`<p>Issued receipts and email history stay in the register. Receipt Studio checks for duplicate receipt numbers. Check the register for donations already included on a receipt.</p>`;
     }
-    async function read_file(file,date_order="",example="") {
-        if(!file) return;
-        const token = ++modal_id, book = draft.book;
+    function reset_preview(book){
         const apply=dialog.querySelector('[data-action="apply-import"]');
         draft={book};
-        if(!book)$("import-scope").innerHTML=import_scope();
+        if(!book){
+            $("import-scope").innerHTML=import_scope();
+            $("date-hint").textContent=date_help;
+            $("date-hint").dataset.state="";
+            $("date-order").removeAttribute("aria-invalid");
+            apply.innerHTML=svg("FileSpreadsheet")+"Import data";
+        }
         apply.disabled=true;
         $("error").textContent="";
         $("file-result").hidden=true;
         $("file-result").replaceChildren();
-        if(!book)apply.innerHTML=svg("FileSpreadsheet")+"Import data";
+    }
+    async function read_file(file) {
+        if(!file)return;
+        const token=++modal_id, book=draft.book;
+        if(!book&&draft.name)$("date-order").value="";
+        reset_preview(book);
         $("csv").value="";
         if(file.size>25000000) throw Error("Choose a CSV under 25 MB.");
         const text = decode_csv(new Uint8Array(await file.arrayBuffer()));
         if(!dialog.open || token!==modal_id) return;
-        draft = {book, name:file.name};
+        preview_file(file.name,text,book);
+    }
+    function preview_file(name,text,book){
+        const apply=dialog.querySelector('[data-action="apply-import"]');
+        draft={book,name};
         let summary, details="";
         if(book) {
             draft.matches=ns_donations.parse_addresses(text,donors);
             summary=draft.matches.size+" matching "+(draft.matches.size===1?"address":"addresses");
         } else {
+            /* Reparse the original text in this dialog. Never switch dates
+               on the existing draft or reuse a previously accepted preview. */
+            draft.text=text;
+            const select=$("date-order"), date_order=select.value, hint=$("date-hint");
+            const readable=date=>date_format.format(new Date(date+"T00:00:00Z"));
+            let p;
             try{
-                draft.parsed=parse_csv(text,{date_order,currency:opts.currency});
+                p=parse_csv(text,{date_order,currency:opts.currency});
             }catch(err){
-                if(err.code!=="DATE_ORDER")throw err;
-                example=err.example;
+                if(err.code!=="DATE_ORDER"&&err.code!=="DATE_CONFLICT")throw err;
+                hint.dataset.state="warning";
+                hint.textContent=err.code==="DATE_ORDER"?
+                    err.example+" could mean "+readable(err.choices.MDY)+" or "+readable(err.choices.DMY)+". Choose month first or day first for this file.":err.message;
+                select.setAttribute("aria-invalid","true");
+                select.focus();
+                hint.scrollIntoView({block:"nearest"});
+                return;
             }
-            if(example){
-                const [a,b,y]=example.split(/[-/.]/);
-                $("file-result").innerHTML=`<label class="field">Which date does ${h(example)} mean?
-                    <select id="date-order" required>
-                        <option value="">Choose the order for this file</option>
-                        <option value="DMY">Day first · ${y}-${b.padStart(2,"0")}-${a.padStart(2,"0")}</option>
-                        <option value="MDY">Month first · ${y}-${a.padStart(2,"0")}-${b.padStart(2,"0")}</option>
-                    </select><small>Both orders fit the dates in this file. Your choice applies to the whole report.</small></label>`;
-                $("file-result").hidden=false;
-                $("date-order").value=date_order;
-                $("date-order").onchange=e=>read_file(file,e.target.value,example).catch(error);
-                if(!draft.parsed){
-                    $("date-order").focus();
-                    return;
-                }
-            }
-            const p=draft.parsed;
             tax_year(p.first_date,p.last_date);
+            draft.parsed=p;
+            hint.textContent=(date_order?"Selected":"Detected")+" · "+date_labels[p.date_order]+
+                " · "+p.date_example.value+" → "+readable(p.date_example.date);
             const n=new Set(p.rows.map(d=>d.qb_name)).size;
             summary=`${count(n,"donor")} · ${count(p.rows.length,"line")} · ${amount_label(sum(p.rows,"amount"))}`;
             if(p.issues.length) summary+=` · ${count(p.issues.length,"issue")} to inspect`;
-            const format={DMY:"Day first",MDY:"Month first",YMD:"Year first",SAME:"Day and month match"}[p.date_order];
             const dates=p.first_date===p.last_date?p.first_date:p.first_date+" to "+p.last_date;
-            details=`<p>${format} · ${dates}</p>`;
+            details=`<p>${dates}</p>`;
+            const invalid=p.issues.filter(i=>i.message.startsWith("Invalid donation date"));
+            if(invalid.length){
+                const first=invalid[0];
+                details+=`<div class="callout warning">${svg("TriangleAlert")}<div><b>${count(invalid.length,"date error")}</b> · Line ${first.line} · ${h(first.message)} Only accepted lines count toward the total.</div></div>`;
+            }
             const years=receipt_years(p.rows,opts.receipt_year_start);
             if(years.length>1)details+=`<p>All ${years.length} receipt years will be imported. Opens in ${years[0]}. Switch years above the table.</p>`;
             if(p.report_total!==null&&p.report_total===sum(p.rows,"amount"))
@@ -2646,19 +2722,20 @@ function mount_studio(session_data,cloud) {
             if(flagged)concerns.push(count(flagged,"non-positive amount")+" to review.");
             if(concerns.length)details+="<p>"+h(concerns.join(" "))+"</p>";
         }
-        $("file-result").insertAdjacentHTML("beforeend",`<div class="panel"><strong>${h(file.name)}</strong><p>${h(summary)}</p>${details}</div>`);
+        $("file-result").insertAdjacentHTML("beforeend",`<div class="panel"><strong>${h(name)}</strong><p>${h(summary)}</p>${details}</div>`);
         $("file-result").hidden=false;
         if(!book)$("import-scope").innerHTML=import_scope(draft.parsed);
         const confirm=$("confirm-replace");
         if(confirm){
             confirm.onchange=()=>apply.disabled=!confirm.checked;
             apply.innerHTML=svg("FileSpreadsheet")+"Replace draft";
-            $("import-scope").scrollIntoView({block:"nearest"});
-            confirm.closest("label").scrollIntoView({block:"nearest"});
         }else{
             apply.disabled=false;
             if(!book)apply.innerHTML=svg("FileSpreadsheet")+(has_sample_rows(draft.parsed)?"Open sample":"Import data");
-            $("file-result").scrollIntoView({block:"nearest"});
+        }
+        if(book||document.activeElement!==$("date-order")){
+            (confirm||$("file-result")).scrollIntoView({block:"nearest"});
+            if(!book)$("date-order").scrollIntoView({block:"nearest"});
         }
     }
     async function apply_import() {
@@ -2690,7 +2767,7 @@ function mount_studio(session_data,cloud) {
     }
     function report() {
         const total=data.imported_total??sum(data.rows,"amount");
-        const details=[["Donation lines",data.imported_count??data.rows.length],["Report rows skipped",data.summary_rows],
+        const details=[["Date format",date_labels[data.date_order]||"Not recorded"],["Donation lines",data.imported_count??data.rows.length],["Report rows skipped",data.summary_rows],
             ["Organization currency",opts.currency],["Imported total",money(total)],["QuickBooks total",data.report_total===null?"Not provided":money(data.report_total)],
             ["After edits",money(sum(working_rows,"amount"))],["Current period",money(sum(donors,"total"))],["Lines with a match",donors.reduce((n,d)=>n+d.duplicates.length,0)],
             ["Donors without valid email",donors.filter(d=>d.no_email).length]];
